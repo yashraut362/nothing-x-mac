@@ -67,7 +67,13 @@ class DualConnection {
       return true;
     }
     if (Response.DUAL_LIST.includes(frame.command)) {
-      this.#mergePage(decodeDualList(frame.payload));
+      // payload starts [total, start, count]. Stop once the list is complete:
+      // CMF Buds 2a never answer a page that starts past the end (start 3 of
+      // 3) and close the control channel ~6s later, after which the buds
+      // reset their noise mode and drop the audio link too. The CMF Headphone
+      // Pro just repeats the last page, which is why it stays connected.
+      const [total = 0, start = 0, count = 0] = frame.payload;
+      this.#mergePage(decodeDualList(frame.payload), start + count < total);
       return true;
     }
     if (Response.DUAL_DEVICE_EVENT.includes(frame.command)) {
@@ -114,7 +120,7 @@ class DualConnection {
   }
 
   // Pages may repeat devices; keep requesting while new ones keep arriving.
-  #mergePage(page) {
+  #mergePage(page, morePages = true) {
     const devices = [...this.state().devices];
     let added = false;
     for (const device of page) {
@@ -126,7 +132,7 @@ class DualConnection {
       }
     }
     this.patch({ devices: sortDevices(devices) });
-    if (added && page.length && this.pagesRequested < MAX_LIST_PAGES) this.#requestPage(devices.length);
+    if (morePages && added && page.length && this.pagesRequested < MAX_LIST_PAGES) this.#requestPage(devices.length);
   }
 
   #onDeviceEvent({ mac, isConnected }) {
