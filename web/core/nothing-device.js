@@ -59,7 +59,9 @@ class NothingDevice extends Emitter {
 
     this.noise = new ConfirmedSetting({
       read: () => this.#send(Command.GET_NOISE_MODE),
-      matches: (r, t) => r.mode === t.mode && (r.mode !== 'anc' || r.strength === t.strength),
+      // Strength only counts on models that let you pick it (the 2a don't).
+      matches: (r, t) => r.mode === t.mode
+        && (r.mode !== 'anc' || !this.state.capabilities.strengths.length || r.strength === t.strength),
       onTimeout: () => this.#update({ noisePending: false }),
     });
     this.bassSetting = new ConfirmedSetting({
@@ -322,7 +324,7 @@ class NothingDevice extends Emitter {
       if (Response.BATTERY.includes(frame.command)) {
         this.#update({ battery: decodeBattery(frame.payload) });
       } else if (Response.NOISE_MODE.includes(frame.command)) {
-        const report = this.state.capabilities.pro
+        const report = this.state.capabilities.noiseRecords
           ? decodeProNoiseMode(frame.payload, { mode: this.state.noiseMode, strength: this.state.ancStrength })
           : decodeNoiseMode(frame.payload);
         if (report) this.#onNoiseReport(report);

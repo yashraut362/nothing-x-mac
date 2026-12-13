@@ -4,11 +4,15 @@
 // Bluetooth sockets can connect to a paired device by that service id, so no
 // separate helper program is needed:
 //   1. list paired audio devices that are connected right now,
-//   2. try to open the service on each; the first that answers is the earbuds,
-//   3. relay bytes until the channel closes, then look again.
+//   2. look up which RFCOMM channel carries the Nothing control service,
+//   3. open that channel; the first device that accepts it is the earbuds,
+//   4. relay bytes until the channel closes, then look again.
 //
-// A device that doesn't open the service is retried less and less often, so
-// someone's other headphones aren't probed every few seconds.
+// The channel is resolved before connect(). A connect with the service id and
+// port 0 does that lookup inside the call, and a failed lookup
+// (WSAEADDRNOTAVAIL) disconnects the audio link on Intel adapters. CMF Buds 2a
+// took that path on every retry. A device with no record for the service is
+// not opened at all.
 
 use std::{
     collections::HashMap,
@@ -23,7 +27,7 @@ use std::{
 };
 
 use windows::{
-    core::GUID,
+    core::{GUID, PWSTR},
     Win32::{
         Devices::Bluetooth::{
             BluetoothFindDeviceClose, BluetoothFindFirstDevice, BluetoothFindNextDevice, AF_BTH,
@@ -31,23 +35,22 @@ use windows::{
         },
         Foundation::HANDLE,
         Networking::WinSock::{
-            closesocket, connect, recv, send, shutdown, socket, WSAGetLastError, WSAStartup,
-            SD_BOTH, SEND_RECV_FLAGS, SOCKADDR, SOCKET, SOCK_STREAM, WSADATA,
+            closesocket, connect, recv, send, shutdown, socket, WSAAddressToStringW,
+            WSAGetLastError, WSALookupServiceBeginW, WSALookupServiceEnd, WSALookupServiceNextW,
+            WSAStartup, CSADDR_INFO, LUP_FLUSHCACHE, LUP_RETURN_ADDR, SD_BOTH, SEND_RECV_FLAGS,
+            SOCKADDR, SOCKET, SOCK_STREAM, WSADATA, WSAQUERYSETW,
         },
     },
 };
 
+use super::probe::{self, Probe, ServiceLookup};
 use super::transport::{Events, Transport};
 
 /// Nothing / CMF control service (the same id the macOS helper uses).
 const SERVICE_ID: GUID = GUID::from_u128(0xAEAC4A03_DFF5_498F_843A_34487CF133EB);
-const SCAN_INTERVAL: Duration = Duration::from_secs(3);
-/// Longest wait between attempts on a device that keeps refusing. A device
-/// named like Nothing / CMF earbuds is probably just busy (the phone app holds
-/// the channel), so it is retried often; anything else is probably some other
-/// headset that will never answer.
-const RETRY_CAP_EARBUDS: Duration = Duration::from_secs(15);
-const RETRY_CAP_OTHER: Duration = Duration::from_secs(10 * 60);
+/// Bluetooth namespace id (`NS_BTH`). The windows crate this app uses does not
+/// re-export it.
+const NS_BTH: u32 = 16;
 /// Frames waiting to be sent; more than this means the link is stuck.
 const OUTBOX_SIZE: usize = 64;
 /// Bluetooth "major device class" for audio/video devices (earbuds, headphones).
@@ -157,6 +160,11 @@ fn run(shared: &Shared, events: &dyn Events) {
     let mut retries: HashMap<u64, Retry> = HashMap::new();
     // "Nothing to connect to" is logged once per dry spell.
     let mut reported_none = false;
+    // Devices whose control channel keeps closing right after it opens: how
+    // many short sessions in a row, and when the channel may be opened again.
+    // Kept apart from the retry map because a device that drops briefly
+    // leaves the candidate list, which resets that map.
+    let mut unstable: HashMap<u64, (u32, Option<Instant>)> = HashMap::new();
 
     while !shared.stopping.load(Ordering::SeqCst) {
         let candidates = connected_audio_devices();
@@ -171,6 +179,17 @@ fn run(shared: &Shared, events: &dyn Events) {
         // A device that disconnected starts fresh when it comes back.
         retries.retain(|address, _| candidates.iter().any(|device| device.address == *address));
 
+        let now = Instant::now();
+        let candidates: Vec<Device> = candidates
+            .into_iter()
+            .filter(|device| {
+                !unstable
+                    .get(&device.address)
+                    .and_then(|(_, until)| *until)
+                    .is_some_and(|until| now < until)
+            })
+            .collect();
+
         if let Some((socket, device)) = connect_to_earbuds(candidates, events, &mut retries) {
             shared.socket.store(socket.0, Ordering::SeqCst);
             // `stop` may have run between connecting and storing the socket.
@@ -181,97 +200,275 @@ fn run(shared: &Shared, events: &dyn Events) {
             retries.clear();
             events.connected(&device.name, &format_address(device.address), None);
 
+            let opened = Instant::now();
             let mut buffer = [0u8; 1024];
-            loop {
+            let (received, error) = loop {
                 let received = unsafe { recv(socket, &mut buffer, SEND_RECV_FLAGS(0)) };
                 if received <= 0 {
-                    break; // closed by the earbuds, by `stop`, or the link dropped
+                    // closed by the earbuds, by stop(), or the link dropped
+                    let error = if received < 0 { unsafe { WSAGetLastError() }.0 } else { 0 };
+                    break (received, error);
                 }
                 events.data(&buffer[..received as usize]);
-            }
+            };
+            let lasted = opened.elapsed();
 
             close(shared);
+            if !shared.stopping.load(Ordering::SeqCst) {
+                events.log(&format!(
+                    "Control channel to {} closed after {:.1}s (recv returned {received}, Windows socket error {error}; 0 means the earbuds closed it, 10053/10054/10060 mean the link dropped)",
+                    device.name,
+                    lasted.as_secs_f64(),
+                ));
+            }
             events.disconnected();
+
+            let entry = unstable.entry(device.address).or_insert((0, None));
+            entry.0 = if lasted < probe::SHORT_SESSION { entry.0 + 1 } else { 0 };
+            entry.1 = None;
+            if let Some(pause) = probe::pause_after_session(lasted, entry.0) {
+                entry.1 = Some(Instant::now() + pause);
+                events.log(&format!(
+                    "{} dropped {} times right after the control channel opened; leaving it alone for {} minutes so the audio stays up",
+                    device.name,
+                    entry.0,
+                    pause.as_secs() / 60,
+                ));
+            }
         }
 
         // Wait before looking again, but wake up quickly for `stop`.
         let mut waited = Duration::ZERO;
-        while waited < SCAN_INTERVAL && !shared.stopping.load(Ordering::SeqCst) {
+        while waited < probe::SCAN_INTERVAL && !shared.stopping.load(Ordering::SeqCst) {
             thread::sleep(Duration::from_millis(100));
             waited += Duration::from_millis(100);
         }
     }
 }
 
-/// Tries each candidate device that is due for an attempt until one opens the
-/// service.
+/// Tries each candidate that is due until one opens the control channel.
 fn connect_to_earbuds(
     candidates: Vec<Device>,
     events: &dyn Events,
     retries: &mut HashMap<u64, Retry>,
 ) -> Option<(SOCKET, Device)> {
     for device in candidates {
-        if retries.get(&device.address).is_some_and(|retry| Instant::now() < retry.next_attempt) {
+        if retries
+            .get(&device.address)
+            .is_some_and(|retry| Instant::now() < retry.next_attempt)
+        {
             continue;
         }
-        let Ok(socket) = (unsafe { socket(i32::from(AF_BTH), SOCK_STREAM, BTHPROTO_RFCOMM as i32) })
-        else {
-            continue;
-        };
-        // Port 0 + a service id: Windows looks up the channel on the device.
-        let address = SOCKADDR_BTH {
-            addressFamily: AF_BTH,
-            btAddr: device.address,
-            serviceClassId: SERVICE_ID,
-            port: 0,
-        };
-        let result = unsafe {
-            connect(
-                socket,
-                (&raw const address).cast::<SOCKADDR>(),
-                size_of::<SOCKADDR_BTH>() as i32,
-            )
-        };
-        if result == 0 {
-            return Some((socket, device));
-        }
-
-        let error = unsafe { WSAGetLastError() }.0;
-        unsafe { closesocket(socket) };
-
-        let retry = retries
-            .entry(device.address)
-            .or_insert(Retry { failures: 0, next_attempt: Instant::now() });
-        retry.failures += 1;
-        retry.next_attempt = Instant::now() + retry_delay(&device.name, retry.failures);
-        // Logged once per device, not on every retry.
-        if retry.failures == 1 {
-            events.log(&format!(
-                "Could not open channel to {} ({}): Windows socket error {error}",
-                device.name,
-                format_address(device.address),
-            ));
+        let where_ = format!("{} ({})", device.name, format_address(device.address));
+        let lookup = control_channel(device.address);
+        let attempt = failures_of(retries, device.address) + 1;
+        match probe::probe(&device.name, lookup, attempt) {
+            Probe::Connect(port) => match open_channel(device.address, port) {
+                Ok(socket) => {
+                    events.log(&format!(
+                        "Nothing control service for {where_} is on channel {port}"
+                    ));
+                    return Some((socket, device));
+                }
+                Err(error) => note_failure(
+                    retries,
+                    &device,
+                    probe::backoff_after_connect(&device.name, error, attempt),
+                    events,
+                    &format!("Could not open channel to {where_}: Windows socket error {error}"),
+                ),
+            },
+            Probe::BackOff(delay) => {
+                let message = match lookup {
+                    ServiceLookup::Unavailable(error) => format!(
+                        "Could not look up the control service on {where_}: Windows socket error {error}"
+                    ),
+                    _ => format!(
+                        "{where_} has no Nothing control service; leaving its audio link alone"
+                    ),
+                };
+                note_failure(retries, &device, delay, events, &message);
+            }
         }
     }
     None
 }
 
-/// Doubles from the scan interval up to a cap that depends on the device.
-fn retry_delay(name: &str, failures: u32) -> Duration {
-    let cap = if looks_like_earbuds(name) { RETRY_CAP_EARBUDS } else { RETRY_CAP_OTHER };
-    let doubled = SCAN_INTERVAL.saturating_mul(1u32 << failures.saturating_sub(1).min(16));
-    doubled.min(cap)
+fn failures_of(retries: &HashMap<u64, Retry>, address: u64) -> u32 {
+    retries
+        .get(&address)
+        .map(|retry| retry.failures)
+        .unwrap_or(0)
 }
 
-/// True for names Nothing and CMF products use ("CMF Buds 2 Plus", "Ear (a)",
-/// "Nothing Headphone (1)"). Only a hint for how often to retry.
-fn looks_like_earbuds(name: &str) -> bool {
-    let name = name.to_lowercase();
-    name.contains("nothing")
-        || name.contains("cmf")
-        || name.starts_with("ear ")
-        || name.starts_with("ear(")
-        || name.starts_with("headphone")
+/// Records the miss and logs it once per device, not on every retry.
+fn note_failure(
+    retries: &mut HashMap<u64, Retry>,
+    device: &Device,
+    delay: Duration,
+    events: &dyn Events,
+    message: &str,
+) {
+    let retry = retries.entry(device.address).or_insert(Retry {
+        failures: 0,
+        next_attempt: Instant::now(),
+    });
+    retry.failures += 1;
+    retry.next_attempt = Instant::now() + delay;
+    if retry.failures == 1 {
+        events.log(message);
+    }
+}
+
+/// The RFCOMM channel for the control service, or why there isn't one.
+///
+/// The cached record is enough for a device Windows has already talked to. A
+/// miss asks over the air once: the cache is sometimes missing a 128-bit
+/// service id until something queries it. Either way, no RFCOMM socket is
+/// opened here. SDP's own connection is closed before the lookup returns.
+fn control_channel(address: u64) -> ServiceLookup {
+    match lookup_channel(address, false) {
+        ServiceLookup::NotOffered => lookup_channel(address, true),
+        found => found,
+    }
+}
+
+fn lookup_channel(address: u64, flush: bool) -> ServiceLookup {
+    let mut context = match address_context(address) {
+        Ok(context) => context,
+        Err(error) => return ServiceLookup::Unavailable(error),
+    };
+    let mut service_id = SERVICE_ID;
+    let query = WSAQUERYSETW {
+        dwSize: size_of::<WSAQUERYSETW>() as u32,
+        lpServiceClassId: &mut service_id,
+        dwNameSpace: NS_BTH,
+        lpszContext: PWSTR(context.as_mut_ptr()),
+        ..Default::default()
+    };
+    let mut lookup = HANDLE::default();
+    let flags = if flush {
+        LUP_RETURN_ADDR | LUP_FLUSHCACHE
+    } else {
+        LUP_RETURN_ADDR
+    };
+    if unsafe { WSALookupServiceBeginW(&query, flags, &mut lookup) } != 0 {
+        return probe::lookup_from_error(unsafe { WSAGetLastError() }.0);
+    }
+    // The handle is only freed once the result has been copied out of its buffer.
+    let result = next_channel(lookup);
+    unsafe { WSALookupServiceEnd(lookup) };
+    result
+}
+
+/// `WSAAddressToString` form of a Bluetooth address, which is what a service
+/// lookup takes as its device ("(AA:BB:CC:DD:EE:FF)").
+fn address_context(address: u64) -> Result<Vec<u16>, i32> {
+    let sockaddr = SOCKADDR_BTH {
+        addressFamily: AF_BTH,
+        btAddr: address,
+        serviceClassId: GUID::from_u128(0),
+        port: 0,
+    };
+    let mut buf = vec![0u16; 64];
+    let mut len = buf.len() as u32;
+    let rc = unsafe {
+        WSAAddressToStringW(
+            (&raw const sockaddr).cast(),
+            size_of::<SOCKADDR_BTH>() as u32,
+            None,
+            PWSTR(buf.as_mut_ptr()),
+            &mut len,
+        )
+    };
+    if rc != 0 {
+        Err(unsafe { WSAGetLastError() }.0)
+    } else {
+        Ok(buf)
+    }
+}
+
+fn next_channel(lookup: HANDLE) -> ServiceLookup {
+    // The result struct is variable sized: the addresses are written after it,
+    // into this same buffer. Aligned so the struct at the front is aligned.
+    // `dwSize` has to be set or the next call rejects the buffer.
+    #[repr(C, align(8))]
+    struct Buffer([u8; 8192]);
+    let mut buffer = Buffer([0; 8192]);
+    unsafe {
+        (*buffer.0.as_mut_ptr().cast::<WSAQUERYSETW>()).dwSize = size_of::<WSAQUERYSETW>() as u32;
+    }
+    let mut size = buffer.0.len() as u32;
+    let rc = unsafe {
+        WSALookupServiceNextW(
+            lookup,
+            LUP_RETURN_ADDR,
+            &mut size,
+            Some(buffer.0.as_mut_ptr().cast()),
+        )
+    };
+    if rc != 0 {
+        return probe::lookup_from_error(unsafe { WSAGetLastError() }.0);
+    }
+    let query = unsafe { &*buffer.0.as_ptr().cast::<WSAQUERYSETW>() };
+    match channel_in(query) {
+        Some(port) => ServiceLookup::Channel(port),
+        None => ServiceLookup::NotOffered,
+    }
+}
+
+/// First usable RFCOMM channel in a lookup result. The sockaddr is packed, so
+/// it is copied out before its fields are read.
+fn channel_in(query: &WSAQUERYSETW) -> Option<u32> {
+    if query.lpcsaBuffer.is_null() || query.dwNumberOfCsAddrs == 0 {
+        return None;
+    }
+    let addrs =
+        unsafe { std::slice::from_raw_parts(query.lpcsaBuffer, query.dwNumberOfCsAddrs as usize) };
+    addrs.iter().find_map(|addr| channel_of(addr))
+}
+
+fn channel_of(addr: &CSADDR_INFO) -> Option<u32> {
+    let sockaddr = addr.RemoteAddr.lpSockaddr;
+    let len = addr.RemoteAddr.iSockaddrLength as usize;
+    if sockaddr.is_null() || len < size_of::<SOCKADDR_BTH>() {
+        return None;
+    }
+    let bth = unsafe { sockaddr.cast::<SOCKADDR_BTH>().read_unaligned() };
+    probe::is_rfcomm_channel(bth.port).then_some(bth.port)
+}
+
+/// Opens the channel SDP already resolved. The port is set and the service id
+/// left empty: with a port, Windows does not look the service up again, which
+/// is the call that was disconnecting the buds.
+fn open_channel(address: u64, port: u32) -> Result<SOCKET, i32> {
+    if !probe::is_rfcomm_channel(port) {
+        return Err(probe::WSAEADDRNOTAVAIL);
+    }
+    let Ok(socket) = (unsafe { socket(i32::from(AF_BTH), SOCK_STREAM, BTHPROTO_RFCOMM as i32) })
+    else {
+        return Err(unsafe { WSAGetLastError() }.0);
+    };
+    let addr = SOCKADDR_BTH {
+        addressFamily: AF_BTH,
+        btAddr: address,
+        serviceClassId: GUID::from_u128(0),
+        port,
+    };
+    let result = unsafe {
+        connect(
+            socket,
+            (&raw const addr).cast::<SOCKADDR>(),
+            size_of::<SOCKADDR_BTH>() as i32,
+        )
+    };
+    if result == 0 {
+        Ok(socket)
+    } else {
+        let error = unsafe { WSAGetLastError() }.0;
+        unsafe { closesocket(socket) };
+        Err(error)
+    }
 }
 
 /// Paired Bluetooth devices that are connected and are audio devices.

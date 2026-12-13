@@ -41,7 +41,15 @@ const MODELS = [
   { name: 'CMF Clip Pro', anc: FULL, bass: 3, inEar: false, ring: 'buds', eq: 'cmfNoDirac', treble: 3400, spatial: 6, dual: 'yes', sound: null, gestures: null },
   { name: 'Neckband Pro', anc: FULL, bass: 5, inEar: false, ring: 'headphone', eq: 'nothing', treble: 6900, spatial: 6, dual: 'restart', sound: null, gestures: null },
   { name: 'Ear (Stick)', anc: 33, bass: 0, inEar: true, ring: 'buds', eq: 'nothing', treble: 3500, spatial: 0, dual: 'none', sound: null, gestures: null },
-  { name: 'CMF Buds 2a', anc: 49, bass: 5, inEar: false, ring: 'buds', eq: 'cmfDirac7', treble: 6900, spatial: 0, dual: 'yes', sound: null, gestures: null },
+  // CMF Buds 2a: no Bass Enhance reads. GET_BASS (0xc04e) is the only frame the
+  // app sends to the 2a on connect that it never sends to the CMF Headphone Pro
+  // (which stays connected), and the 2a flip noise mode and drop the link a few
+  // seconds after connecting.
+  // They also report noise mode as 3-byte records (type, value, 0), like the
+  // CMF Headphone Pro, e.g. 02 01 00 01 07 00 = strength high, mode
+  // transparency. Read as the old single-value format, every report looked
+  // like ANC high, so each switch went unconfirmed and the app reverted.
+  { name: 'CMF Buds 2a', anc: 49, bass: 0, inEar: false, ring: 'buds', eq: 'cmfDirac7', treble: 6900, spatial: 0, dual: 'yes', sound: null, gestures: null, noiseRecords: true },
   { name: 'CMF Buds 2', anc: FULL, bass: 5, inEar: true, ring: 'buds', eq: 'cmf', treble: 6900, spatial: 6, dual: 'yes', sound: null, gestures: 'cmfTap' },
   { name: 'Nothing Ear', anc: FULL, bass: 5, inEar: true, ring: 'buds', eq: 'nothing', treble: 3400, spatial: 0, dual: 'yes', sound: 'mimi', gestures: null },
   { name: 'CMF Buds', anc: 49, bass: 5, inEar: true, ring: 'buds', eq: 'cmf', treble: 6900, spatial: 0, dual: 'restart', sound: null, gestures: null },
@@ -78,6 +86,7 @@ function capabilitiesForName(name, modelId) {
 
   return {
     pro: model.id === 'B192',
+    noiseRecords: model.id === 'B192' || Boolean(model.noiseRecords),
     transparency: Boolean(anc & ANC_BIT.TRANSPARENCY),
     strengths,
     adaptive: hasBase && Boolean(anc & ANC_BIT.ADAPTIVE),

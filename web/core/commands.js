@@ -100,9 +100,12 @@ function decodeNoiseMode(payload) {
 function decodeProNoiseMode(payload, previous = {}) {
   let { mode, strength } = previous;
   let changed = false;
-  for (let at = 0; at + 1 < payload.length; at += 3) {
-    const type = payload[at];
-    const value = payload[at + 1];
+  // Mode records first: the CMF Buds 2a send the strength record before the
+  // mode record (02 01 00 01 01 00), the Headphone Pro after it.
+  const records = [];
+  for (let at = 0; at + 1 < payload.length; at += 3) records.push([payload[at], payload[at + 1]]);
+  records.sort((a, b) => (a[0] === 1 ? 0 : 1) - (b[0] === 1 ? 0 : 1));
+  for (const [type, value] of records) {
     const code = value === 0xfe ? 7 : value === 0 ? 5 : value;
     const entry = NOISE_CODES.find((e) => e.code === code);
     if (type === 1 && entry) {

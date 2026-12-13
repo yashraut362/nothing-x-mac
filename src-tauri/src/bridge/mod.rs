@@ -16,6 +16,7 @@
 
 #[cfg(target_os = "macos")]
 mod helper;
+mod probe;
 mod transport;
 #[cfg(windows)]
 mod winsock;
@@ -48,6 +49,7 @@ pub struct Bridge {
     /// { name, address, modelId } while the earbuds are connected.
     connection: Arc<Mutex<Option<Value>>>,
     transport: Option<Box<dyn Transport>>,
+    events: Arc<dyn Events>,
 }
 
 impl Bridge {
@@ -59,7 +61,7 @@ impl Bridge {
             log_file: Mutex::new(open_log(app).map(|file| LogFile { file, written: 0 })),
         });
         events.log(&format!("Bluetooth transport starting ({})", std::env::consts::OS));
-        Self { connection, transport: start_transport(events) }
+        Self { connection, transport: start_transport(events.clone()), events }
     }
 
     pub fn connection(&self) -> Option<Value> {
@@ -70,6 +72,11 @@ impl Bridge {
     pub fn write(&self, hex: &str) {
         if debug() {
             eprintln!("[nx-bridge] -> {hex}");
+        }
+        // Every frame sent is in the log, so a drop can be matched to the
+        // command just before it.
+        if self.connection.lock().unwrap().is_some() {
+            self.events.log(&format!("TX {}", describe_frame(hex)));
         }
         if let (Some(transport), Some(bytes)) = (&self.transport, from_hex(hex)) {
             transport.write(&bytes);
@@ -135,6 +142,7 @@ impl Events for AppEvents {
         if debug() {
             eprintln!("[nx-bridge] <- {hex}");
         }
+        self.log(&format!("RX {}", describe_frame(&hex)));
         let _ = self.app.emit(EVENT, json!({ "type": "data", "hex": hex }));
     }
 
@@ -146,6 +154,7 @@ impl Events for AppEvents {
     }
 
     fn log(&self, message: &str) {
+        let message = &format!("{} {message}", timestamp());
         eprintln!("[nx-bridge] {message}");
         let mut log_file = self.log_file.lock().unwrap();
         let Some(log) = log_file.as_mut() else { return };
@@ -157,6 +166,43 @@ impl Events for AppEvents {
         }
         let _ = writeln!(log.file, "{message}").and_then(|()| log.file.flush());
     }
+}
+
+/// Seconds since the app started, plus UTC wall-clock time, e.g.
+/// "[+12.345s 03:51:08.660Z]". No time zone crate: UTC is enough to line the
+/// log up with Windows' event log.
+fn timestamp() -> String {
+    use std::time::{Instant, SystemTime, UNIX_EPOCH};
+    static START: OnceLock<Instant> = OnceLock::new();
+    let since_start = START.get_or_init(Instant::now).elapsed().as_secs_f64();
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
+    let day_ms = (now.as_millis() % 86_400_000) as u64;
+    format!(
+        "[+{since_start:.3}s {:02}:{:02}:{:02}.{:03}Z]",
+        day_ms / 3_600_000,
+        day_ms / 60_000 % 60,
+        day_ms / 1_000 % 60,
+        day_ms % 1_000
+    )
+}
+
+/// One line per chunk: the command id of each frame in it, then the raw hex.
+/// e.g. "c007 op=03 len=0 | 556001 07c0 ...". Bytes that don't parse as a
+/// frame are still shown in full.
+fn describe_frame(hex: &str) -> String {
+    let Some(bytes) = from_hex(hex) else { return hex.to_string() };
+    let mut parts = Vec::new();
+    let mut at = 0;
+    while at + 8 <= bytes.len() && bytes[at] == 0x55 {
+        let command = u16::from(bytes[at + 3]) | (u16::from(bytes[at + 4]) << 8);
+        let len = usize::from(bytes[at + 5]) | (usize::from(bytes[at + 6]) << 8);
+        parts.push(format!("{command:04x} op={:02x} len={len}", bytes[at + 7]));
+        let crc = if bytes[at + 1] & 0x20 != 0 { 2 } else { 0 };
+        at += 8 + len + crc;
+    }
+    let summary = if parts.is_empty() { "?".to_string() } else { parts.join(", ") };
+    let shown = if hex.len() > 400 { format!("{}...", &hex[..400]) } else { hex.to_string() };
+    format!("{summary} | {shown}")
 }
 
 fn to_hex(bytes: &[u8]) -> String {
