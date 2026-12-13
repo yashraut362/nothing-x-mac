@@ -16,6 +16,7 @@
 
 #[cfg(target_os = "macos")]
 mod helper;
+mod probe;
 mod transport;
 #[cfg(windows)]
 mod winsock;
