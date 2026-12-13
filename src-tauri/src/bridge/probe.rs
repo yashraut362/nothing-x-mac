@@ -123,6 +123,28 @@ pub(super) fn looks_like_earbuds(name: &str) -> bool {
         || name.starts_with("headphone")
 }
 
+/// A control session shorter than this counts as "dropped right after
+/// opening". CMF Buds 2a lose their whole Bluetooth link about 10 seconds
+/// after the channel opens (Windows' audio log shows the headset endpoints
+/// going away each time), and the app reopening the channel 3 seconds later
+/// knocked them off again, over and over.
+pub(super) const SHORT_SESSION: Duration = Duration::from_secs(30);
+/// After this many short sessions in a row the app stops opening the channel
+/// on that device for a while, so the audio stays up even if the controls
+/// are what upsets the buds.
+pub(super) const SHORT_SESSIONS_BEFORE_PAUSE: u32 = 2;
+pub(super) const UNSTABLE_PAUSE: Duration = Duration::from_secs(30 * 60);
+
+/// How long to leave a device alone after its control channel closed.
+/// short_in_a_row counts the session that just ended.
+pub(super) fn pause_after_session(lasted: Duration, short_in_a_row: u32) -> Option<Duration> {
+    if lasted < SHORT_SESSION && short_in_a_row >= SHORT_SESSIONS_BEFORE_PAUSE {
+        Some(UNSTABLE_PAUSE)
+    } else {
+        None
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -200,5 +222,18 @@ mod tests {
         assert!(looks_like_earbuds("Ear (2)"));
         assert!(!looks_like_earbuds("AirPods Pro"));
         assert!(!looks_like_earbuds("WH-1000XM5"));
+    }
+
+    #[test]
+    fn a_device_that_keeps_dropping_right_after_opening_is_left_alone() {
+        let quick = Duration::from_secs(10);
+        assert_eq!(pause_after_session(quick, 1), None);
+        assert_eq!(pause_after_session(quick, 2), Some(UNSTABLE_PAUSE));
+        assert_eq!(pause_after_session(quick, 5), Some(UNSTABLE_PAUSE));
+    }
+
+    #[test]
+    fn a_long_session_never_pauses_the_device() {
+        assert_eq!(pause_after_session(Duration::from_secs(600), 3), None);
     }
 }

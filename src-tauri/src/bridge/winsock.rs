@@ -160,6 +160,11 @@ fn run(shared: &Shared, events: &dyn Events) {
     let mut retries: HashMap<u64, Retry> = HashMap::new();
     // "Nothing to connect to" is logged once per dry spell.
     let mut reported_none = false;
+    // Devices whose control channel keeps closing right after it opens: how
+    // many short sessions in a row, and when the channel may be opened again.
+    // Kept apart from the retry map because a device that drops briefly
+    // leaves the candidate list, which resets that map.
+    let mut unstable: HashMap<u64, (u32, Option<Instant>)> = HashMap::new();
 
     while !shared.stopping.load(Ordering::SeqCst) {
         let candidates = connected_audio_devices();
@@ -174,6 +179,17 @@ fn run(shared: &Shared, events: &dyn Events) {
         // A device that disconnected starts fresh when it comes back.
         retries.retain(|address, _| candidates.iter().any(|device| device.address == *address));
 
+        let now = Instant::now();
+        let candidates: Vec<Device> = candidates
+            .into_iter()
+            .filter(|device| {
+                !unstable
+                    .get(&device.address)
+                    .and_then(|(_, until)| *until)
+                    .is_some_and(|until| now < until)
+            })
+            .collect();
+
         if let Some((socket, device)) = connect_to_earbuds(candidates, events, &mut retries) {
             shared.socket.store(socket.0, Ordering::SeqCst);
             // `stop` may have run between connecting and storing the socket.
@@ -184,17 +200,41 @@ fn run(shared: &Shared, events: &dyn Events) {
             retries.clear();
             events.connected(&device.name, &format_address(device.address), None);
 
+            let opened = Instant::now();
             let mut buffer = [0u8; 1024];
-            loop {
+            let (received, error) = loop {
                 let received = unsafe { recv(socket, &mut buffer, SEND_RECV_FLAGS(0)) };
                 if received <= 0 {
-                    break; // closed by the earbuds, by `stop`, or the link dropped
+                    // closed by the earbuds, by stop(), or the link dropped
+                    let error = if received < 0 { unsafe { WSAGetLastError() }.0 } else { 0 };
+                    break (received, error);
                 }
                 events.data(&buffer[..received as usize]);
-            }
+            };
+            let lasted = opened.elapsed();
 
             close(shared);
+            if !shared.stopping.load(Ordering::SeqCst) {
+                events.log(&format!(
+                    "Control channel to {} closed after {:.1}s (recv returned {received}, Windows socket error {error}; 0 means the earbuds closed it, 10053/10054/10060 mean the link dropped)",
+                    device.name,
+                    lasted.as_secs_f64(),
+                ));
+            }
             events.disconnected();
+
+            let entry = unstable.entry(device.address).or_insert((0, None));
+            entry.0 = if lasted < probe::SHORT_SESSION { entry.0 + 1 } else { 0 };
+            entry.1 = None;
+            if let Some(pause) = probe::pause_after_session(lasted, entry.0) {
+                entry.1 = Some(Instant::now() + pause);
+                events.log(&format!(
+                    "{} dropped {} times right after the control channel opened; leaving it alone for {} minutes so the audio stays up",
+                    device.name,
+                    entry.0,
+                    pause.as_secs() / 60,
+                ));
+            }
         }
 
         // Wait before looking again, but wake up quickly for `stop`.
