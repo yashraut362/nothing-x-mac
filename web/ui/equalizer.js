@@ -20,7 +20,7 @@ function curvePath({ bass, mid, treble }) {
     + `S${w * 0.78} ${yt} ${w} ${yt}`;
 }
 
-window.createEqualizer = function createEqualizer({ api, views, symbols }) {
+window.createEqualizer = function createEqualizer({ api, views, symbols, proEditor }) {
   const $ = (id) => document.getElementById(id);
   const button = $('equalizer');
   const tiles = $('eq-tiles');
@@ -30,10 +30,8 @@ window.createEqualizer = function createEqualizer({ api, views, symbols }) {
   const sliders = Object.fromEntries(BANDS.map((b) => [b, custom.querySelector(`input[data-band="${b}"]`)]));
   const values = Object.fromEntries(BANDS.map((b) => [b, custom.querySelector(`[data-value-for="${b}"]`)]));
 
-  const advanced = $('advanced-eq');
-  advanced.addEventListener('change', () => api.setAdvancedEq(advanced.checked));
-
   let state = null;
+  let opened = false;
   let builtKey = '';
   let library;
   import('./saved-eq.js').then(({ createSavedEq }) => {
@@ -42,14 +40,25 @@ window.createEqualizer = function createEqualizer({ api, views, symbols }) {
   });
 
   button.addEventListener('click', () => {
-    if (state?.connected && state.capabilities.eq.presets.length) views.open('view-eq');
+    if (state?.connected && state.capabilities.eq.presets.length) {
+      opened = true;
+      views.open('view-eq');
+      $('eq-back').focus({ preventScroll: true });
+      if (state.capabilities.pro) api.refreshProEq();
+    }
   });
   $('eq-back').addEventListener('click', () => views.back());
+  views.onBack(() => {
+    if (opened && !button.disabled && !document.hidden) {
+      button.focus({ preventScroll: true });
+    }
+    opened = false;
+  });
 
   // ---- preset tiles ---------------------------------------------------------
 
   function buildTiles(presets) {
-    const key = presets.map((p) => p.id).join();
+    const key = presets.map((p) => p.key + p.id).join();
     if (key === builtKey) return;
     builtKey = key;
     tiles.replaceChildren(
@@ -125,16 +134,15 @@ window.createEqualizer = function createEqualizer({ api, views, symbols }) {
     const eqCaps = next.capabilities.eq;
     const flatLocked = next.capabilities.pro && next.flatEq !== false;
     button.disabled = !next.connected || eqCaps.presets.length === 0 || flatLocked;
+    proEditor.render(next);
+    tiles.hidden = eqCaps.presets.length === 0 || (next.capabilities.pro && next.proEq.enabled !== false);
     if (!next.connected || flatLocked) {
       if (views.isOpen('view-eq')) views.back();
       return;
     }
 
-    $('advanced-eq-row').hidden = !next.capabilities.pro;
-    advanced.checked = next.eq.advanced === true;
-    advanced.disabled = next.eq.advanced === null || next.eq.advancedPending || next.eq.pending;
-    const proLocked = next.capabilities.pro && (next.eq.advanced !== false || next.eq.advancedPending);
     buildTiles(eqCaps.presets);
+    const proLocked = next.capabilities.pro && (next.proEq.enabled !== false || next.proEq.pending);
     for (const tile of tiles.children) {
       const selected = !proLocked && Number(tile.dataset.id) === next.eq.preset;
       tile.disabled = Boolean(proLocked || next.eq.pending);

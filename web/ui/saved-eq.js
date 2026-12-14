@@ -23,7 +23,7 @@ export function createSavedEq(api) {
   const canApply = () => {
     const { connected, capabilities, eq, flatEq } = state;
     return connected && capabilities.eq.customId !== null && !eq.pending && !eq.savedPending &&
-      (!capabilities.pro || (flatEq === false && eq.advanced === false && !eq.advancedPending));
+      (!capabilities.pro || (flatEq === false && state.proEq.enabled === false && !state.proEq.pending));
   };
   const inCustom = () => state.eq.preset === state.capabilities.eq.customId;
   const selected = () => presets.find(({ id }) => id === (savedLocally?.id ?? state.eq.savedId));
@@ -36,6 +36,7 @@ export function createSavedEq(api) {
   function rebuildOptions() {
     const placeholder = new Option(presets.length ? 'Choose a saved preset' : 'No saved presets', '');
     placeholder.disabled = true;
+    placeholder.selected = true;
     select.replaceChildren(placeholder, ...presets.map(({ id, name }) => new Option(name, id)));
   }
 
@@ -43,7 +44,8 @@ export function createSavedEq(api) {
 
   function paint() {
     if (!state) return;
-    section.hidden = !state.connected || state.capabilities.eq.customId === null;
+    section.hidden = !state.connected || state.capabilities.eq.customId === null ||
+      (state.capabilities.pro && (state.flatEq !== false || state.proEq.enabled !== false));
     const allowed = canApply();
     const active = selected();
     const selectedId = active?.id ?? '';

@@ -41,7 +41,7 @@ pub struct HelperTransport {
 }
 
 /// The helper sits next to the app's executable (Tauri "externalBin").
-fn helper_path() -> PathBuf {
+pub(crate) fn helper_path() -> PathBuf {
     std::env::current_exe()
         .ok()
         .and_then(|exe| exe.parent().map(|dir| dir.join("nx-bridge")))

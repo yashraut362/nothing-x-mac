@@ -227,6 +227,10 @@ func consumeInput(_ chunk: Data) {
 @main
 enum NXBridgeMain {
     static func main() {
+        if CommandLine.arguments.dropFirst().first == "--import-eq-qr" {
+            EQImport.run(file: CommandLine.arguments.dropFirst(2).first)
+            return
+        }
         for sig in [SIGTERM, SIGINT, SIGHUP] {
             signal(sig, SIG_IGN)
             let source = DispatchSource.makeSignalSource(signal: sig, queue: .main)

@@ -98,6 +98,15 @@ class QuickSettings {
 
   // Returns true if the frame belonged to quick settings.
   handle(frame) {
+    if (this.capabilities().pro && Response.AUDIODO_SCENE.includes(frame.command)) {
+      const [status, scene] = frame.payload;
+      const scenes = [null, 'Standard', 'Club', 'Concert Hall', 'Live House', 'Studio B'];
+      if (status === 0) this.patch({ spatial: 'Off' });
+      else if ((status === 1 || status === 2) && scenes[scene]) {
+        this.patch({ spatial: scenes[scene] + (status === 2 ? ' · Head Tracked' : '') });
+      }
+      return true;
+    }
     for (const name of TOGGLE_NAMES) {
       const spec = this.#spec(name);
       if (spec?.responses.includes(frame.command)) {
@@ -109,7 +118,7 @@ class QuickSettings {
         return true;
       }
     }
-    if (Response.SPATIAL_AUDIO.includes(frame.command)) {
+    if (!this.capabilities().pro && Response.SPATIAL_AUDIO.includes(frame.command)) {
       const mode = decodeSpatialAudio(frame.payload);
       if (this.confirm.spatial.accept(mode)) {
         this.pendingFlags.spatial = false;

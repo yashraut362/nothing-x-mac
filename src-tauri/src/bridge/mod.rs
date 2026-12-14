@@ -16,6 +16,8 @@
 
 #[cfg(target_os = "macos")]
 mod helper;
+#[cfg(target_os = "macos")]
+pub(crate) use helper::helper_path;
 mod transport;
 #[cfg(windows)]
 mod winsock;

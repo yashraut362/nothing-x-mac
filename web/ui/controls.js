@@ -18,6 +18,7 @@ window.createControls = function createControls({ api, views, symbols }) {
   const $ = (id) => document.getElementById(id);
   // Battery row buds double as the way in: click one to edit its gestures.
   const batteryBuds = {
+    stereo: document.querySelector('.bud[data-part="stereo"]'),
     left: document.querySelector('.bud[data-part="left"]'),
     right: document.querySelector('.bud[data-part="right"]'),
   };
@@ -32,7 +33,7 @@ window.createControls = function createControls({ api, views, symbols }) {
 
   for (const [budSide, el] of Object.entries(batteryBuds)) {
     el.addEventListener('click', () => {
-      if (!state?.connected || !state.capabilities.gestures) return;
+      if (!state?.connected || !state.capabilities.gestures?.sides[budSide]) return;
       side = budSide;
       render(state);
       views.open('view-controls');
@@ -53,6 +54,8 @@ window.createControls = function createControls({ api, views, symbols }) {
   const uiValue = (code) => (code in noiseCycles() ? NOISE_VALUE : code);
 
   async function openMenu(slot, button) {
+    const openedSide = side;
+    const openedName = state.name;
     const current = uiValue(state.gestures[side][slot.key]);
     const rect = button.getBoundingClientRect();
     const chosen = await api.popupMenu(
@@ -60,7 +63,7 @@ window.createControls = function createControls({ api, views, symbols }) {
       rect.left,
       rect.bottom + 4
     );
-    if (chosen !== null && chosen !== undefined && chosen !== current) {
+    if (state.connected && state.name === openedName && side === openedSide && chosen !== null && chosen !== undefined && chosen !== current) {
       api.setGesture(side, slot.key, chosen);
     }
   }
@@ -80,6 +83,7 @@ window.createControls = function createControls({ api, views, symbols }) {
 
     const button = document.createElement('button');
     button.className = 'popup-button';
+    button.disabled = state.capabilities.pro && pending;
     button.classList.toggle('pending', pending);
     button.setAttribute('aria-haspopup', 'menu');
     button.setAttribute('aria-label', `${slot.label}: ${label}`);
@@ -101,6 +105,7 @@ window.createControls = function createControls({ api, views, symbols }) {
   function noiseRows(slotKey, code) {
     const cycle = noiseCycles()[code];
     const onCount = Object.values(cycle).filter(Boolean).length;
+    const pending = state.capabilities.pro && Boolean(state.gestures.pending[`${side}.${slotKey}`]);
     return NOISE_MODES.map(([mode, label]) => {
       const checked = cycle[mode];
       const row = document.createElement('label');
@@ -110,7 +115,7 @@ window.createControls = function createControls({ api, views, symbols }) {
       box.className = 'checkbox';
       box.checked = checked;
       // Keep at least two modes: the last two can't be unticked.
-      box.disabled = checked && onCount <= 2;
+      box.disabled = pending || (checked && onCount <= 2);
       box.addEventListener('change', () => {
         api.setGestureNoiseCycle(side, slotKey, { ...cycle, [mode]: box.checked });
       });
@@ -126,27 +131,37 @@ window.createControls = function createControls({ api, views, symbols }) {
     const caps = next.capabilities.gestures;
     const enabled = next.connected && Boolean(caps);
     for (const [budSide, el] of Object.entries(batteryBuds)) {
-      el.classList.toggle('clickable', enabled);
-      el.title = enabled ? `${budSide === 'left' ? 'Left' : 'Right'} earbud controls` : '';
+      const interactive = enabled && Boolean(caps.sides[budSide]);
+      el.classList.toggle('clickable', interactive);
+      if (budSide === 'stereo') el.disabled = !interactive;
+      el.title = interactive ? (budSide === 'stereo' ? 'Headphone controls' : budSide + ' earbud controls') : '';
     }
     if (!enabled) {
       if (views.isOpen('view-controls')) views.back();
       return;
     }
 
+    if (!caps.sides[side]) side = Object.keys(caps.sides)[0];
+    document.querySelector('.bud-picker').hidden = Boolean(caps.sides.stereo);
     for (const card of budCards) {
       const selected = card.dataset.side === side;
       card.classList.toggle('on', selected);
       card.setAttribute('aria-checked', String(selected));
     }
-    sideTitle.textContent = side === 'left' ? 'Left Earbud' : 'Right Earbud';
+    sideTitle.textContent = side === 'stereo' ? 'Headphone controls' : side === 'left' ? 'Left Earbud' : 'Right Earbud';
     gestureGroup.replaceChildren(...caps.slots.map(gestureRow));
 
     // Noise Control checkboxes for the gesture that's set to Noise Control.
-    const noiseSlot = caps.slots.find((s) => s.actions.some((a) => a.value === NOISE_VALUE));
-    const noiseCode = noiseSlot ? next.gestures[side][noiseSlot.key] : undefined;
-    noiseSection.hidden = !(noiseCode in noiseCycles());
-    if (!noiseSection.hidden) noiseGroup.replaceChildren(...noiseRows(noiseSlot.key, noiseCode));
+    const noiseSlots = caps.slots.filter(s => next.gestures[side][s.key] in noiseCycles());
+    noiseSection.hidden = !noiseSlots.length;
+    noiseGroup.replaceChildren(...noiseSlots.flatMap(slot => {
+      const rows = noiseRows(slot.key, next.gestures[side][slot.key]);
+      if (side !== 'stereo') return rows;
+      const heading = document.createElement('div');
+      heading.className = 'group-title';
+      heading.textContent = slot.label;
+      return [heading, ...rows];
+    }));
   }
 
   return { render };

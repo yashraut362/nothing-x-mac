@@ -1,4 +1,4 @@
-// Gesture controls: what each tap gesture does on the left and right bud.
+// Gesture controls for individual buds and the headphones' button and roller.
 //
 // Owns the `gestures` slice of device state:
 //   { left: { doubleTap: code, … }, right: { … }, pending: { 'left.doubleTap': true, … } }
@@ -18,7 +18,7 @@ const READ_BACK_MS = 400;
 const PENDING_TIMEOUT_MS = 4_000;
 
 function initialGestureState() {
-  return { left: {}, right: {}, pending: {} };
+  return { left: {}, right: {}, stereo: {}, pending: {} };
 }
 
 class Gestures {
@@ -42,10 +42,10 @@ class Gestures {
     const caps = this.capabilities().gestures;
     if (!caps) return true;
 
-    const next = { left: { ...this.state().left }, right: { ...this.state().right } };
+    const next = Object.fromEntries(Object.keys(caps.sides).map((side) => [side, { ...this.state()[side] }]));
     for (const record of decodeGestures(frame.payload)) {
       const side = Object.keys(caps.sides).find((s) => caps.sides[s] === record.device);
-      const slot = caps.slots.find((s) => s.type === record.type);
+      const slot = caps.slots.find((s) => s.type === record.type && (s.button === undefined || s.button === record.button));
       if (side && slot) next[side][slot.key] = record.action;
     }
     clearTimeout(this.pendingTimer);
@@ -88,14 +88,13 @@ class Gestures {
   }
 
   #write(side, slot, code) {
-    const caps = this.capabilities().gestures;
-    this.send(Command.SET_GESTURE, encodeGesture(caps.sides[side], slot.type, code));
-
+    const { gestures: caps, pro } = this.capabilities();
     const key = `${side}.${slot.key}`;
-    this.patch({
-      [side]: { ...this.state()[side], [slot.key]: code },
-      pending: { ...this.state().pending, [key]: true },
-    });
+    if (pro && this.state().pending[key]) return;
+    this.send(Command.SET_GESTURE, encodeGesture(caps.sides[side], slot.type, code, slot.button));
+    // Earbuds update immediately. Wait for the headset to confirm its button mapping.
+    const pending = { ...this.state().pending, [key]: true };
+    this.patch(pro ? { pending } : { pending, [side]: { ...this.state()[side], [slot.key]: code } });
 
     clearTimeout(this.readTimer);
     this.readTimer = setTimeout(() => this.send(Command.GET_GESTURES), READ_BACK_MS);

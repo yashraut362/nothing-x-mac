@@ -67,7 +67,19 @@ window.createSpatialAudioTile = function createSpatialAudioTile({ api, views }) 
   function render(next) {
     state = next;
     const available = modes();
-    tile.hidden = !next.connected || available.length === 0;
+    const pro = next.capabilities.pro;
+    tile.disabled = Boolean(pro);
+    tile.title = pro ? 'Change spatial scenes in Nothing X on your phone.' : '';
+    tile.hidden = !next.connected || (!pro && available.length === 0);
+    if (pro) {
+      listOpen = false;
+      list.hidden = true;
+      tile.classList.toggle('on', next.flatEq === false && Boolean(next.quick.spatial) && next.quick.spatial !== 'Off');
+      tile.setAttribute('aria-expanded', 'false');
+      tile.querySelector('.qs-icon').classList.remove('pending');
+      tile.querySelector('.qs-state').textContent = next.flatEq ? 'Flat EQ is on' : next.quick.spatial ?? 'Set in Nothing X';
+      return;
+    }
     if (tile.hidden) {
       list.hidden = true;
       return;

@@ -23,6 +23,17 @@ function noiseCodeForCycle(cycle) {
 }
 
 const PROFILES = {
+  headphonePro: {
+    sides: { stereo: 6 },
+    slots: [
+      { key: 'buttonPress', label: 'Button press', button: 10, type: 1,
+        actions: [[11, 'Voice Assistant'], [31, 'News Reporter'], [NOISE_CONTROL, 'Noise Control'], [24, 'Camera Shutter'], [29, 'Mic Mute'], [1, 'Off']] },
+      { key: 'buttonHold', label: 'Button hold', button: 10, type: 7,
+        actions: [[11, 'Voice Assistant'], [NOISE_CONTROL, 'Noise Control'], [29, 'Mic Mute'], [1, 'Off']] },
+      { key: 'rollerHold', label: 'Roller hold', button: 1, type: 7,
+        actions: [[NOISE_CONTROL, 'Noise Control'], [1, 'Off']] },
+    ],
+  },
   // Tap gestures on each bud (left = device 2, right = device 3).
   cmfTap: {
     sides: { left: 2, right: 3 },
@@ -59,6 +70,7 @@ function gestureCapabilities(profileName) {
       key: s.key,
       label: s.label,
       type: s.type,
+      button: s.button,
       actions: s.actions.map(([value, label]) => ({ value, label })),
     })),
   };

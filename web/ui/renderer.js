@@ -2,6 +2,7 @@
 
 import { nx } from '../platform/nx.js';
 import { setupUpdates } from './updates.js';
+import { createProEqEditor } from './pro-eq.js';
 
 const LOW_BATTERY = 20;
 // Created once the symbols arrive from the app shell.
@@ -134,7 +135,7 @@ async function main() {
   spatialAudio = window.createSpatialAudioTile({ api: nx, views });
   dualConnection = window.createDualConnectionTile({ api: nx, symbols });
   controls = window.createControls({ api: nx, views, symbols });
-  equalizer = window.createEqualizer({ api: nx, views, symbols });
+  equalizer = window.createEqualizer({ api: nx, views, symbols, proEditor: createProEqEditor(nx, { platform }) });
 
   render(device);
   nx.onDeviceState(render);
@@ -152,7 +153,13 @@ async function main() {
 
   // Keep the window sized to the content as states change.
   const panel = $('#panel');
-  new ResizeObserver(() => nx.setHeight(panel.getBoundingClientRect().height)).observe(panel);
+  const resize = new ResizeObserver(() => {
+    panel.style.setProperty('--screen-panel-limit', Math.max(180, screen.availHeight - 56) + 'px');
+    nx.setHeight(panel.getBoundingClientRect().height,
+      !$('#view-eq').hidden && !$('#pro-eq').hidden && !$('#driver-editor').hidden);
+  });
+  resize.observe(panel);
+  resize.observe($('#driver-editor'));
 }
 
 main();

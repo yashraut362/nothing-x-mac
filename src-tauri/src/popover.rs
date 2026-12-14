@@ -33,6 +33,7 @@ const REOPEN_GUARD: Duration = Duration::from_millis(300);
 
 pub struct PopoverState {
     last_hidden: Mutex<Option<Instant>>,
+    wide: AtomicBool,
     /// True while a native pop-up menu from the panel is open: it takes focus,
     /// but shouldn't close the panel.
     pub popup_menu_open: AtomicBool,
@@ -49,6 +50,7 @@ impl Default for PopoverState {
     fn default() -> Self {
         Self {
             last_hidden: Mutex::new(None),
+            wide: AtomicBool::new(false),
             popup_menu_open: AtomicBool::new(false),
             height: Mutex::new(INITIAL_HEIGHT),
             anchor: Mutex::new(None),
@@ -106,19 +108,24 @@ pub fn toggle(app: &AppHandle, anchor: Rect) {
     }
 }
 
-pub fn set_height(app: &AppHandle, window: &WebviewWindow, height: f64) {
+pub fn set_height(app: &AppHandle, window: &WebviewWindow, height: f64, wide: bool) {
     let height = height.clamp(MIN_HEIGHT, MAX_HEIGHT).ceil();
     let state = app.state::<PopoverState>();
     *state.height.lock().unwrap() = height;
-    let _ = window.set_size(LogicalSize::new(WIDTH, height));
+    let changed = state.wide.swap(wide, Ordering::SeqCst) != wide;
+    let _ = window.set_size(LogicalSize::new(panel_width(wide), height));
 
     // Growing downward would push an upward-opening popover into the taskbar.
-    if state.opens_upward.load(Ordering::SeqCst) {
+    if changed || state.opens_upward.load(Ordering::SeqCst) {
         let anchor = *state.anchor.lock().unwrap();
         if let Some(anchor) = anchor {
             position(app, window, &anchor);
         }
     }
+}
+
+fn panel_width(wide: bool) -> f64 {
+    if wide { 420.0 } else { WIDTH }
 }
 
 /// Centres the popover on the tray icon, kept inside the icon's screen: below
@@ -137,7 +144,7 @@ fn position(app: &AppHandle, window: &WebviewWindow, anchor: &Rect) {
 
     let icon_pos: PhysicalPosition<f64> = anchor.position.to_physical(scale);
     let icon_size: PhysicalSize<f64> = anchor.size.to_physical(scale);
-    let width = WIDTH * scale;
+    let width = panel_width(state.wide.load(Ordering::SeqCst)) * scale;
 
     let mut x = icon_pos.x + icon_size.width / 2.0 - width / 2.0;
     if let Some(monitor) = &monitor {

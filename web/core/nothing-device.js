@@ -15,6 +15,7 @@ import { capabilitiesForName, bassLevels } from './models.js';
 import { ConfirmedSetting } from './confirmed-setting.js';
 import { QuickSettings, initialQuickState } from './quick-settings.js';
 import { Equalizer, initialEqState } from './equalizer.js';
+import { ProEq, initialProEq } from './pro-eq.js';
 import { DualConnection, initialDualState } from './dual-connection.js';
 import { Gestures, initialGestureState } from './gestures.js';
 
@@ -25,7 +26,9 @@ function emptyState() {
   return {
     connected: false,
     name: null,
+    profileOverride: null,
     flatEq: null,
+    proEq: initialProEq(),
     battery: { left: null, right: null, case: null, stereo: null },
     noiseMode: null, // 'anc' | 'transparency' | 'off'
     ancStrength: null, // 'low' | 'mid' | 'high' | 'adaptive' (while noiseMode is 'anc')
@@ -46,9 +49,11 @@ function emptyState() {
 }
 
 class NothingDevice extends Emitter {
-  constructor(bridge) {
+  constructor(bridge, profileStorage) {
     super();
     this.bridge = bridge;
+    this.profileStorage = profileStorage;
+    this.connection = null;
     this.parser = new FrameParser();
     this.state = emptyState();
     this.operationId = 0;
@@ -80,6 +85,22 @@ class NothingDevice extends Emitter {
       patch: (partial) => this.#update({ eq: { ...this.state.eq, ...partial } }),
       capabilities: () => this.state.capabilities,
       state: () => this.state.eq,
+    });
+    this.proEq = new ProEq({
+      send: (command, payload) => this.#send(command, payload),
+      state: () => this.state.proEq,
+      patch: (partial) => {
+        const proEq = { ...this.state.proEq, ...partial };
+        // A mode change must cancel queued Custom writes, including saved presets.
+        if (partial.enabled === true && this.state.proEq.enabled !== true) {
+          this.equalizer.reset();
+          this.#update({ proEq, eq: { ...this.state.eq, pending: false, savedId: null, savedPending: false } });
+        } else {
+          this.#update({ proEq });
+        }
+      },
+      canWrite: () => this.state.connected && this.state.capabilities.pro && this.state.flatEq === false && !this.state.eq.pending,
+      firmware: () => this.state.quick.firmware,
     });
     this.dual = new DualConnection({
       send: (command, payload) => this.#send(command, payload),
@@ -156,7 +177,7 @@ class NothingDevice extends Emitter {
     if (!this.noise.pending) this.#send(Command.GET_NOISE_MODE);
     if (this.state.capabilities.pro) {
       this.#send(Command.GET_FLAT_EQ);
-      this.#send(Command.GET_ADVANCED_EQ);
+      this.proEq.readMode();
     }
   }
 
@@ -177,12 +198,33 @@ class NothingDevice extends Emitter {
   }
 
   #canSetSimpleEq() {
-    const { connected, capabilities, flatEq, eq } = this.state;
-    return connected && (!capabilities.pro || (flatEq === false && eq.advanced === false && !eq.advancedPending && !eq.pending));
+    return this.state.connected && (!this.state.capabilities.pro ||
+      (this.state.flatEq === false && this.state.proEq.enabled === false && !this.state.proEq.pending && !this.state.eq.pending));
   }
 
   setAdvancedEq(on) {
-    if (this.state.connected && this.state.flatEq === false) this.equalizer.setAdvanced(on);
+    if (!this.state.capabilities.pro || typeof on !== 'boolean' || this.state.eq.pending || this.state.proEq.pending) return;
+    // Discard a debounced slider write before the mode even starts switching.
+    if (on && this.#canSetSimpleEq()) this.equalizer.reset();
+    this.proEq.setMode('enabled', on);
+  }
+
+  setProfile(override) {
+    if (!this.connection?.address || !this.profileStorage || ![null, 'B192'].includes(override)) return;
+    const connection = this.connection;
+    const key = 'profile:' + connection.address;
+    if (override) this.profileStorage.setItem(key, override);
+    else this.profileStorage.removeItem(key);
+    this.#onDisconnected();
+    this.#onConnected(connection);
+  }
+
+  refreshProEq() {
+    if (this.state.connected && this.state.capabilities.pro) {
+      this.#send(Command.GET_FLAT_EQ);
+      if (!this.state.quick.firmware) this.#send(Command.GET_FIRMWARE);
+      this.proEq.refresh();
+    }
   }
 
   // ---- dual connection (see dual-connection.js) -----------------------------
@@ -286,12 +328,15 @@ class NothingDevice extends Emitter {
     this.emit('change', this.getState());
   }
 
-  #onConnected({ name, modelId }) {
-    if (this.state.connected) this.#onDisconnected();
+  #onConnected(info) {
+    if (this.connection) this.#onDisconnected();
+    this.connection = info;
+    const { name, address } = info;
     this.parser.reset();
-    const base = capabilitiesForName(name, modelId);
+    const profileOverride = address ? this.profileStorage?.getItem('profile:' + address) ?? null : null;
+    const base = capabilitiesForName(name, info.modelId ?? profileOverride);
     const capabilities = { ...base, bassLevels: bassLevels(base.bassSteps) };
-    this.#update({ connected: true, name, capabilities });
+    this.#update({ connected: true, name, capabilities, profileOverride });
 
     const later = (fn, delay) => {
       const timer = setTimeout(() => {
@@ -304,7 +349,10 @@ class NothingDevice extends Emitter {
     // Stagger the first reads so the earbuds aren't flooded.
     this.refreshBattery();
     later(() => this.#send(Command.GET_NOISE_MODE), INITIAL_QUERY_GAP_MS);
-    if (capabilities.pro) later(() => this.#send(Command.GET_FLAT_EQ), INITIAL_QUERY_GAP_MS * 2);
+    if (capabilities.pro) {
+      later(() => this.#send(Command.GET_FLAT_EQ), INITIAL_QUERY_GAP_MS * 2);
+      later(() => this.proEq.refresh(), INITIAL_QUERY_GAP_MS * 12);
+    }
     if (capabilities.bassSteps) {
       later(() => this.#send(Command.GET_BASS), INITIAL_QUERY_GAP_MS * 2);
     }
@@ -318,6 +366,7 @@ class NothingDevice extends Emitter {
   }
 
   #onDisconnected() {
+    this.connection = null;
     this.lastAncStrength = 'high';
     this.confirmedNoise = null;
     this.#clearTimers();
@@ -343,12 +392,23 @@ class NothingDevice extends Emitter {
         if (value !== 0 && value !== 1) continue;
         if (this.state.flatEq === (value === 1)) continue;
         this.equalizer.reset();
-        this.#update({ flatEq: value === 1, eq: { ...this.state.eq, advanced: null, pending: false, advancedPending: false, savedId: null, savedPending: false } });
+        this.proEq.reset();
+        const wasFlat = this.state.flatEq;
+        this.#update({ flatEq: value === 1, eq: initialEqState(), proEq: initialProEq() });
         if (value === 0) {
-          this.#send(Command.GET_ADVANCED_EQ);
+          // Re-read even on the first switch response: the initial queries may
+          // have arrived before it. Resuming after Flat also needs fresh curves.
+          if (wasFlat) {
+            this.proEq.refresh();
+            if (!this.noise.pending) this.#send(Command.GET_NOISE_MODE);
+          } else {
+            this.proEq.readMode();
+          }
           this.#send(Command.GET_EQ);
           this.#send(Command.GET_CUSTOM_EQ);
         }
+      } else if (this.state.capabilities.pro && this.proEq.handle(frame)) {
+        continue;
       } else if (!this.equalizer.handle(frame) && !this.dual.handle(frame) && !this.gestures.handle(frame)) {
         this.quick.handle(frame);
       }
@@ -358,6 +418,7 @@ class NothingDevice extends Emitter {
   #clearTimers() {
     for (const timer of this.readTimers) clearTimeout(timer);
     this.readTimers.clear();
+    this.proEq.reset();
     this.noise.reset();
     this.bassSetting.reset();
     this.quick.reset();

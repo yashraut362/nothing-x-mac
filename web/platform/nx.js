@@ -15,7 +15,7 @@ let appName = 'Nothing X';
 // How long to wait for a menu choice after the menu reports it closed.
 const MENU_CHOICE_GRACE_MS = 150;
 
-const device = new NothingDevice(new BluetoothBridge({ invoke, listen }));
+const device = new NothingDevice(new BluetoothBridge({ invoke, listen }), window.localStorage);
 const accentListeners = [];
 
 // ---- tray tooltip -----------------------------------------------------------
@@ -76,7 +76,7 @@ async function init() {
 
 const nx = {
   init,
-  setHeight: (height) => invoke('set_height', { height }),
+  setHeight: (height, wide) => invoke('set_height', { height, wide }),
   onAccent: (cb) => accentListeners.push(cb),
   quit: () => invoke('quit'),
   openAuthor: () => invoke('open_author'),
@@ -101,7 +101,11 @@ const nx = {
   writeEqPresets: (library) => invoke('write_eq_presets', { library }),
   applySavedEq: (id, gains) => device.applySavedEq(id, gains),
   setEqPreset: (id) => device.setEqPreset(id),
+  setProfile: (id) => device.setProfile(id),
+  refreshProEq: () => device.refreshProEq(),
   setAdvancedEq: (on) => device.setAdvancedEq(on),
+  applyProEq: profile => device.proEq.apply(profile),
+  importEqQr: () => invoke('import_eq_qr'),
   setCustomEq: (bands) => device.setCustomEq(bands),
 };
 

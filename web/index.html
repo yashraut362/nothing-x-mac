@@ -35,15 +35,15 @@
 
       <div class="connected-only">
       <section class="battery" aria-label="Battery">
-        <div class="bud" data-part="stereo" hidden>
+        <button type="button" class="bud headset" data-part="stereo" hidden>
           <i class="sym bud-icon" data-sym="headphones"></i>
           <svg class="bud-icon neckband-icon" viewBox="0 0 40 40" aria-hidden="true" hidden>
             <path d="M8 27V17a12 12 0 0 1 24 0v10M8 31v2a4 4 0 0 0 8 0v-7m16 5v2a4 4 0 0 1-8 0v-7" />
             <path class="neckband-ends" d="M8 25v6m24-6v6m-16-8v3m8-3v3" />
           </svg>
-          <div class="bud-label">Headphones</div>
-          <div class="bud-level"><span class="pct"></span><span class="batt"><span class="fill"></span></span></div>
-        </div>
+          <span class="bud-label">Headphones</span>
+          <span class="bud-level"><span class="pct"></span><span class="batt"><span class="fill"></span></span></span>
+        </button>
         <div class="bud" data-part="left">
           <i class="sym bud-icon" data-sym="budLeft"></i>
           <div class="bud-label">Left</div>
@@ -183,6 +183,9 @@
           <button type="button" class="link-btn" id="qs-check-updates">Check for updates</button>
         </div>
         <p class="qs-update-status" id="qs-update-status" role="status" hidden></p>
+        <label id="profile-row" class="qs-footer" hidden>Device profile
+          <select id="device-profile"><option value="">Automatic</option><option value="B192">Headphone (1) Pro</option></select>
+        </label>
       </div>
 
       <!-- Controls view (gestures), opened by clicking the left or right bud in the battery row -->
@@ -211,7 +214,7 @@
         <div id="controls-noise" hidden>
           <div class="group-title">Noise Control</div>
           <div class="group" id="controls-noise-modes"></div>
-          <p class="group-footer">Tap and hold switches between these. Choose at least two.</p>
+          <p class="group-footer">Choose at least two modes for each control.</p>
         </div>
       </div>
 
@@ -224,9 +227,65 @@
           <div class="title">Equalizer</div>
         </header>
 
-        <label id="advanced-eq-row" class="group-row" hidden>
-          <input type="checkbox" class="checkbox" id="advanced-eq"> Use saved Advanced EQ
-        </label>
+        <div id="pro-eq" class="pro-eq" hidden>
+          <div class="eq-toolbar">
+            <label><input class="checkbox" type="checkbox" id="advanced-toggle"> Advanced EQ</label>
+            <button type="button" id="pro-eq-reload">Reload</button>
+          </div>
+          <div id="eq-active" class="eq-toolbar" hidden>
+            <span>On headphones</span>
+            <strong id="eq-active-name"></strong>
+          </div>
+          <div id="driver-editor" hidden>
+            <div class="eq-toolbar eq-legend"><span>Main drivers</span><span>Precision driver</span></div>
+            <svg id="pro-graph" viewBox="0 0 380 128" role="img" aria-label="Estimated EQ curves and band centres, 20 Hz to 20 kHz">
+              <defs><clipPath id="eq-plot-clip"><rect x="30" y="9" width="336" height="96"/></clipPath></defs>
+              <g class="eq-grid"><path d="M30 9H366 M30 57H366 M30 105H366 M108 9V105 M220 9V105 M332 9V105"/></g>
+              <g class="eq-axis"><text x="1" y="14">+12</text><text x="8" y="60">0</text><text x="1" y="106">−12</text>
+                <text x="1" y="122">dB</text><text x="30" y="122">20 Hz</text><text x="103" y="122">100</text><text x="213" y="122">1k</text><text x="322" y="122">10k</text><text x="366" y="122" text-anchor="end">20k</text></g>
+              <g clip-path="url(#eq-plot-clip)"><path class="eq-response main"></path><path class="eq-response precision"></path></g>
+              <g class="eq-points"></g>
+            </svg>
+            <div class="eq-toolbar"><label><input class="checkbox" type="checkbox" id="precision-toggle"> Precision EQ</label>
+              <span class="eq-history"><button id="eq-undo" type="button">Undo</button><button id="eq-redo" type="button">Redo</button></span>
+            </div>
+            <div id="driver-band-form">
+              <table class="eq-band-table" aria-label="Driver EQ bands">
+                <thead><tr><th scope="col">Band</th><th scope="col">Freq. (Hz)</th><th scope="col">Gain (dB)</th><th scope="col" title="Higher Q narrows the band">Q</th><th scope="col"><span class="eq-sr">Remove</span></th></tr></thead>
+                <tbody id="main-bands"></tbody><tbody id="precision-bands"></tbody>
+              </table>
+              <div class="eq-actions"><button type="button" id="add-main">+ Main band</button><button type="button" id="add-precision">+ Precision band</button></div>
+            </div>
+
+            <details id="pro-library">
+              <summary>Saved presets</summary>
+              <div class="eq-actions">
+                <select id="eq-saved" aria-label="Saved advanced preset"></select>
+                <button id="preset-load" type="button">Preview</button>
+              </div>
+              <div class="eq-actions">
+                <input id="eq-name" type="text" placeholder="Preset name" aria-label="Preset name" maxlength="80" autocomplete="off">
+                <button id="save-draft" type="button">Save draft as new</button>
+              </div>
+              <div class="eq-actions">
+                <button id="preset-rename" type="button">Rename selected</button>
+                <button id="preset-duplicate" type="button">Duplicate</button>
+              </div>
+            </details>
+            <div class="eq-actions eq-sources">
+              <button id="save-current" type="button">Save headphone EQ</button>
+              <button id="eq-import" type="button">Import QR image…</button>
+            </div>
+          </div>
+          <div id="eq-feedback">
+            <div class="eq-toolbar" id="eq-commit" hidden>
+              <strong id="eq-state"></strong>
+              <button id="eq-revert" type="button">Revert</button>
+              <button id="eq-apply" type="button">Apply to headphones</button>
+            </div>
+            <p id="pro-eq-status" role="status" aria-live="polite" aria-atomic="true"></p>
+          </div>
+        </div>
         <div class="qs-tiles" id="eq-tiles" role="radiogroup" aria-label="Equalizer preset"></div>
 
         <section class="eq-library" id="eq-library" hidden aria-label="Saved Presets">

@@ -27,7 +27,7 @@ const FULL = 63;
 // 5-level and 3-step bass versions); the device layer corrects bass from the
 // first report.
 const MODELS = [
-  { name: 'Nothing Headphone (1) Pro', id: 'B192', anc: FULL, bass: 0, inEar: true, ring: 'headphone', eq: 'headphonePro', treble: 3500, spatial: 0, dual: 'yes', sound: 'audiodo', gestures: null },
+  { name: 'Nothing Headphone (1) Pro', id: 'B192', anc: FULL, bass: 0, inEar: true, ring: 'headphone', eq: 'headphonePro', treble: 3500, spatial: 0, dual: 'yes', sound: 'audiodo', gestures: 'headphonePro' },
   { name: 'Nothing Headphone (1)', anc: FULL, bass: 5, inEar: true, ring: 'headphone', eq: 'nothing', treble: 3500, spatial: 7, dual: 'yes', sound: 'audiodo', gestures: null },
   { name: 'Nothing Headphone (a)', anc: FULL, bass: 3, inEar: false, ring: 'headphone', eq: 'nothing', treble: 3500, spatial: 28, dual: 'yes', sound: null, gestures: null },
   { name: 'Nothing Ear (open)', anc: FULL, bass: 0, inEar: false, ring: 'buds', eq: 'nothing', treble: 3400, spatial: 0, dual: 'yes', sound: null, gestures: null },
@@ -79,6 +79,7 @@ function capabilitiesForName(name, modelId) {
   return {
     pro: model.id === 'B192',
     form: model.form ?? null,
+    knownModel: Boolean(model.name),
     transparency: Boolean(anc & ANC_BIT.TRANSPARENCY),
     strengths,
     adaptive: hasBase && Boolean(anc & ANC_BIT.ADAPTIVE),

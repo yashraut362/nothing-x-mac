@@ -67,10 +67,11 @@ connection. The demo above shows the Mac app.
 - **Noise Control**: Noise Cancellation, Transparency or Off, with intensity
   (Low / Mid / High / Auto)
 - **Bass Enhance** with a stepped level slider
-- **Equalizer**: presets, plus a 3-band custom EQ with a live curve
+- **Equalizer** with saved presets and a three-band custom EQ. Headphone (1)
+  Pro also supports two driver curves, draft previews and QR import on Mac.
 - **Quick Settings**: In-Ear Detection, Low Latency, Personal Sound,
   Spatial Audio, Dual Connection and Find Buds
-- **Controls**: click the left or right bud to change its tap gestures
+- **Controls** for earbud gestures and Headphone (1) Pro button and roller actions
 - **Starts with your computer** (Open at Login on Mac, Start with Windows on
   Windows), and follows light and dark mode
 
@@ -124,11 +125,7 @@ Get-FileHash <downloaded file> -Algorithm SHA256     # Windows (PowerShell)
 ## Supported devices
 
 The original app was tested on **CMF Buds 2 Plus**. The **Nothing Headphone (1) Pro**
-was tested on firmware **1.0.1.58**. Its control connection uses Bluetooth
-LE and the menu shows one headphone battery. The physical Flat EQ switch locks
-Transparency and the equalizer. With Flat EQ off, open Equalizer and turn off
-**Use saved Advanced EQ** to use a simple preset, including More Detail. Turn
-it back on to hear the advanced profile already stored on the headphones.
+was tested on firmware **1.0.1.58**.
 The Headphone (1) Pro works on the Mac only for now: the Windows app doesn't
 have its Bluetooth LE connection yet.
 
@@ -139,6 +136,50 @@ Reports and fixes are welcome.
 
 If the app keeps retrying to connect, close the Nothing X / CMF app on your
 phone: the earbuds only let one app control them at a time.
+
+### Nothing Headphone (1) Pro
+
+The Mac app recognises the B192 hardware ID over Bluetooth LE and displays one
+headphone battery. Click the headphone in the battery row to configure button
+press, button hold and roller hold. On the classic Bluetooth connection, a
+renamed device can be assigned the Pro profile in Quick Settings.
+
+<details>
+<summary>See the dual-driver EQ editor with a preset preview</summary>
+
+<img src="docs/media/headphone-pro-eq.png" width="420" alt="Headphone (1) Pro EQ with Studio on the headphones and Live open as a draft">
+
+</details>
+
+The physical Flat EQ switch locks Transparency, EQ and Spatial Audio. With
+Flat EQ off, the equalizer offers More Detail and separate main and precision
+driver curves. Turn off Advanced EQ to use a simple preset. In Advanced EQ,
+the solid line shows the Main drivers and the dashed line shows the Precision
+driver. Each line estimates the bell filters' response at 48 kHz. The table
+shows the values reported by the headset, including Q (higher values narrow
+the band). Drag a point to change frequency and gain, or edit any value in
+the table. Main accepts 1–8 bands from 20 Hz to 20 kHz and Precision accepts
+1–4 from 5 to 15 kHz. Each band supports ±6 dB and Q from 0.1 to 10.
+
+Standard presets apply immediately. In Advanced EQ, edits and preset previews
+stay in the draft until you choose **Apply to headphones**. Undo and Redo
+work across both drivers. **Revert** restores the last reported settings in
+the editor. The app checks both curves after a write. **Save headphone EQ**
+captures the headphone settings even when you have a different draft open.
+Under **Saved on this Mac**, you can rename, duplicate or preview a preset,
+or save your draft under a new name. Switching Flat EQ on and back off keeps
+the draft while connected. Save it before disconnecting or quitting.
+
+Tab between fields and use the arrow keys to adjust frequency by 1 Hz, gain
+by 0.5 dB or Q by 0.1. Hold Shift for a larger step.
+
+To bring in a phone preset, export its QR image from Nothing X, select
+**Import QR image…**, and choose the image. Review both driver groups, then
+choose **Save draft as new** to keep it locally or **Apply to headphones**
+to use it. The importer reads Pro QR images locally and keeps the editor's
+Precision EQ switch position. Other models and unrecognised layouts produce
+an error. The app displays spatial scenes reported by the headphones. Use
+Nothing X on your phone to change scenes.
 
 ## Development
 
@@ -177,6 +218,12 @@ place to look when an installed build can't connect:
 
 - **Mac:** `~/Library/Logs/com.nothingxmac.app/bluetooth.log`
 - **Windows:** `%LOCALAPPDATA%\com.nothingxwin.app\logs\bluetooth.log`
+
+### Tests
+
+Run `npm test` for the automated tests. With Playwright and its WebKit
+browser installed, `npm run test:editor` also exercises the Pro EQ editor
+using simulated device reports. Neither command needs a Bluetooth connection.
 
 ### Build and release
 

@@ -58,6 +58,7 @@ fn main() {
             commands::quit,
             commands::bridge_connection,
             commands::bridge_write,
+            commands::import_eq_qr,
             popup_menu::popup_menu,
         ])
         .on_menu_event(|app, event| {

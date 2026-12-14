@@ -868,3 +868,144 @@ hr {
   font-weight: 600;
 }
 .made-by.update-available:hover { text-decoration: underline; }
+.headset {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+
+/* Keep the header and confirmation controls in view. Only the bands and
+   library scroll, even with all twelve filters or a short display. */
+#view-eq, #view-controls {
+  max-height: min(730px, var(--screen-panel-limit, 730px));
+  overflow-y: auto;
+}
+#view-eq.editing-drivers, .pro-eq {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+#view-eq.editing-drivers { overflow: hidden; }
+#view-eq .qs-header, .pro-eq > :not(#driver-editor) { flex: none; }
+.pro-eq > :not(#driver-editor) { margin-inline: 4px; }
+.pro-eq {
+  --eq-secondary: rgba(0, 0, 0, .72);
+  --eq-error: #a92519;
+  --eq-line: rgba(0, 0, 0, .22);
+  --eq-action: #005bbf;
+  --eq-ink: white;
+  font-variant-numeric: tabular-nums;
+  margin: 0 10px 6px;
+  gap: 6px;
+}
+@media (prefers-color-scheme: dark) {
+  .pro-eq {
+    --eq-secondary: rgba(255, 255, 255, .8);
+    --eq-error: #ff9e95;
+    --eq-line: rgba(255, 255, 255, .28);
+    --eq-action: #78baff;
+    --eq-ink: #101216;
+  }
+}
+@supports (color: color-mix(in srgb, red, blue)) {
+  .pro-eq { --eq-action: color-mix(in srgb, var(--accent) 45%, #092043); }
+  @media (prefers-color-scheme: dark) {
+    .pro-eq { --eq-action: color-mix(in srgb, var(--accent) 50%, white); }
+  }
+}
+#view-eq { --text-secondary: rgba(0, 0, 0, .68); }
+@media (prefers-color-scheme: dark) {
+  #view-eq { --text-secondary: rgba(255, 255, 255, .75); }
+}
+#driver-editor { overflow-y: auto; scroll-padding-block: 8px; padding: 0 4px; }
+.eq-toolbar, .eq-actions, .eq-history, .eq-toolbar label { display: flex; align-items: center; gap: 6px; }
+.eq-toolbar { justify-content: space-between; }
+.eq-toolbar label { min-height: 26px; }
+.eq-actions { flex-wrap: wrap; margin-top: 8px; }
+.pro-eq button, .pro-eq input, .pro-eq select, #device-profile { font: inherit; }
+.pro-eq button, #pro-library select, #pro-library input {
+  border-radius: 6px;
+  min-height: 27px;
+  padding: 4px 9px;
+  border: 1px solid var(--separator);
+  background: var(--chip);
+  color: var(--text);
+}
+.pro-eq button:enabled:hover { border-color: var(--eq-line); }
+.pro-eq button:enabled:active { background: var(--separator); }
+.pro-eq button:disabled { color: var(--text-secondary); background: var(--hover); }
+#view-eq :focus-visible, .headset:focus-visible, #equalizer:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+#eq-active { color: var(--eq-secondary); gap: 12px; border-top: 1px solid var(--separator); padding-top: 8px; }
+#eq-active span { flex: none; }
+#eq-active-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--text); }
+.eq-legend { justify-content: flex-start; gap: 16px; font-size: 12px; padding: 4px 0 6px; }
+.eq-legend span::before {
+  content: '';
+  display: inline-block;
+  width: 16px;
+  border-top: 2px solid var(--eq-action);
+  margin-right: 5px;
+  vertical-align: middle;
+}
+.eq-legend span + span::before { border-top: 2px dashed var(--text); }
+#pro-graph { display: block; width: 100%; margin-bottom: 8px; background: var(--hover); border-radius: 8px; touch-action: none; }
+.eq-grid path { fill: none; stroke: var(--separator); }
+.eq-axis text { fill: var(--eq-secondary); font-size: 11px; }
+.eq-response { fill: none; stroke: var(--eq-action); stroke-width: 2; }
+.eq-response.precision { stroke: var(--text); stroke-dasharray: 4 3; }
+.eq-response.bypassed { opacity: .35; }
+.eq-dot { fill: var(--eq-action); stroke: var(--eq-ink); stroke-width: 1.5; cursor: grab; }
+.eq-dot.precision { fill: var(--text); }
+.eq-dot:hover { stroke-width: 2; }
+.eq-band-table { border-collapse: collapse; width: 100%; table-layout: fixed; margin-top: 8px; font-size: 12px; }
+.eq-band-table th { text-align: left; font-weight: 500; }
+.eq-band-table thead { color: var(--eq-secondary); }
+.eq-band-table th:first-child { width: 24%; }
+.eq-band-table th:nth-child(2) { width: 25%; }
+.eq-band-table th:last-child { width: 30px; }
+.eq-band-table tbody { border-top: 1px solid var(--separator); }
+.eq-band-table td, .eq-band-table th { padding: 3px; vertical-align: top; }
+.eq-band-table tbody th { line-height: 26px; white-space: nowrap; padding-left: 0; }
+.eq-band-table input {
+  width: 100%;
+  min-width: 0;
+  height: 26px;
+  border: 1px solid var(--eq-line);
+  color: var(--text);
+  background: transparent;
+  border-radius: 5px;
+  padding: 3px 5px;
+}
+.eq-band-table input::-webkit-inner-spin-button { appearance: none; margin: 0; }
+.eq-band-table input[aria-invalid="true"] { border-color: var(--eq-error); }
+.eq-field-error { color: var(--eq-error); display: block; margin-top: 3px; font-size: 11px; }
+.eq-band-table button { padding: 0; width: 25px; min-height: 25px; font-size: 16px; }
+.eq-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+#pro-library { border-top: 1px solid var(--separator); margin-top: 10px; padding: 6px 0 0; }
+#pro-library summary { cursor: default; padding: 4px 0; font-weight: 600; }
+#pro-library select, #pro-library input { min-width: 0; flex: 1; }
+#pro-library input { background: transparent; border-color: var(--eq-line); }
+#pro-library input::placeholder { color: var(--eq-secondary); }
+.eq-sources { margin: 6px 0 4px; }
+#eq-feedback { color: var(--eq-secondary); }
+.editing-drivers #eq-feedback { border-top: 1px solid var(--eq-line); padding-top: 9px; }
+#eq-commit { flex-wrap: wrap; }
+#eq-state { margin-right: auto; }
+#eq-state.draft { color: var(--text); }
+#eq-apply:enabled { background: var(--eq-action); color: var(--eq-ink); }
+#eq-apply:enabled:hover { filter: brightness(1.06); }
+#eq-apply:enabled:active { filter: brightness(.92); }
+#pro-eq-status { margin: 0; font-size: 12px; line-height: 1.35; overflow-wrap: anywhere; }
+.editing-drivers #pro-eq-status { margin-top: 5px; }
+@media (max-width: 355px) {
+  .editing-drivers .pro-eq { font-size: 12px; margin-inline: 9px; }
+  .eq-band-table th:first-child { width: 27%; }
+  .eq-band-table thead { font-size: 11px; }
+  .pro-eq button { padding-inline: 6px; }
+  .eq-band-table button { padding: 0; }
+}

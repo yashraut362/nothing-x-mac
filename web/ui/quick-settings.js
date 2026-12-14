@@ -27,6 +27,7 @@ window.createQuickSettings = function createQuickSettings({ api, views }) {
     if (state?.connected) views.open('view-settings');
   });
   $('qs-back').addEventListener('click', () => views.back());
+  $('device-profile').addEventListener('change', (e) => api.setProfile(e.target.value || null));
   views.onBack(() => {
     findOpen = false;
   });
@@ -75,6 +76,10 @@ window.createQuickSettings = function createQuickSettings({ api, views }) {
     }
 
     const { quick, capabilities: caps } = next;
+    $('profile-row').hidden = caps.knownModel && !next.profileOverride;
+    $('device-profile').value = next.profileOverride ?? '';
+    tiles.inEar.querySelector('.qs-name').textContent = caps.pro ? 'Wear Detection' : 'In-Ear Detection';
+    tiles.find.querySelector('.qs-name').textContent = caps.ring === 'headphone' ? 'Find Headphones' : 'Find Buds';
 
     tiles.inEar.hidden = !caps.inEar;
     tiles.lowLatency.hidden = !caps.lowLatency;

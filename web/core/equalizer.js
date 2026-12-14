@@ -22,8 +22,6 @@ function initialEqState() {
     savedPending: false,
     preset: null, // preset id once read
     pending: false, // a preset change is waiting for confirmation
-    advanced: null, // Pro: the headphones are using their saved Advanced EQ
-    advancedPending: false,
     custom: null, // { bass, mid, treble } in dB once read
   };
 }
@@ -56,11 +54,6 @@ class Equalizer {
         }
       },
     });
-    this.advancedConfirm = new ConfirmedSetting({
-      read: () => this.send(Command.GET_ADVANCED_EQ),
-      matches: (reported, target) => reported === target,
-      onTimeout: () => this.patch({ advanced: null, advancedPending: false }),
-    });
   }
 
   onConnected(startDelayMs = 0, later = setTimeout) {
@@ -71,17 +64,6 @@ class Equalizer {
 
   // Returns true if the frame belonged to the equalizer.
   handle(frame) {
-    if (this.capabilities().pro && Response.ADVANCED_EQ.includes(frame.command)) {
-      const value = frame.payload[0];
-      if ((value === 0 || value === 1) && this.advancedConfirm.accept(value === 1)) {
-        if (value === 1) {
-          this.reset();
-          this.patch({ pending: false, savedPending: false, savedId: null });
-        }
-        this.patch({ advanced: value === 1, advancedPending: false });
-      }
-      return true;
-    }
     if (Response.EQ_PRESET.includes(frame.command)) {
       const preset = decodePreset(frame.payload);
       if (preset === null || preset === undefined) return true;
@@ -143,16 +125,6 @@ class Equalizer {
     if (id === eq.customId) this.customReadTimer = setTimeout(() => this.send(Command.GET_CUSTOM_EQ), 300);
   }
 
-  setAdvanced(on) {
-    const state = this.state();
-    if (!this.capabilities().pro || typeof on !== 'boolean' || state.advanced === null ||
-        on === state.advanced || this.advancedConfirm.pending || this.confirm.pending) return;
-    clearTimeout(this.customTimer);
-    this.send(Command.SET_ADVANCED_EQ, [Number(on), 0]);
-    this.advancedConfirm.begin(on);
-    this.patch({ advancedPending: true });
-  }
-
   // bands: any of { bass, mid, treble } in dB. Applies immediately in the UI,
   // sends the full set to the earbuds (debounced).
   setCustom(bands) {
@@ -177,7 +149,6 @@ class Equalizer {
     this.savedRequest = null;
     this.confirmedPreset = null;
     this.confirm.reset();
-    this.advancedConfirm.reset();
     clearTimeout(this.customTimer);
     clearTimeout(this.customReadTimer);
     this.lastLocalCustomAt = 0;

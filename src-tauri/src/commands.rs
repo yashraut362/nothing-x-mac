@@ -36,8 +36,8 @@ pub fn init(app: AppHandle) -> InitInfo {
 
 /// Keeps the window as tall as the panel's content.
 #[tauri::command]
-pub fn set_height(app: AppHandle, window: WebviewWindow, height: f64) {
-    popover::set_height(&app, &window, height);
+pub fn set_height(app: AppHandle, window: WebviewWindow, height: f64, wide: bool) {
+    popover::set_height(&app, &window, height, wide);
 }
 
 #[tauri::command]
@@ -71,4 +71,34 @@ pub fn bridge_connection(bridge: State<Bridge>) -> Option<Value> {
 #[tauri::command]
 pub fn bridge_write(bridge: State<Bridge>, hex: String) {
     bridge.write(&hex);
+}
+
+#[cfg(not(target_os = "macos"))]
+#[tauri::command]
+pub fn import_eq_qr() -> Result<Option<String>, String> {
+    Err("QR image import is available on macOS.".into())
+}
+
+#[cfg(target_os = "macos")]
+#[tauri::command]
+pub async fn import_eq_qr(
+    window: WebviewWindow,
+    state: State<'_, popover::PopoverState>,
+) -> Result<Option<String>, String> {
+    use std::sync::atomic::Ordering;
+    if state.popup_menu_open.compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst).is_err() {
+        return Err("A panel is already open.".into());
+    }
+    let result = tauri::async_runtime::spawn_blocking(|| {
+        std::process::Command::new(crate::bridge::helper_path()).arg("--import-eq-qr").output()
+    }).await;
+    let _ = window.set_focus();
+    state.popup_menu_open.store(false, Ordering::SeqCst);
+    let output = result.map_err(|e| e.to_string())?.map_err(|e| e.to_string())?;
+    if !output.status.success() {
+        let message = String::from_utf8_lossy(&output.stderr);
+        return Err(message.lines().last().unwrap_or("Could not read the QR image.").to_owned());
+    }
+    let result = String::from_utf8(output.stdout).map_err(|e| e.to_string())?;
+    Ok((!result.trim().is_empty()).then(|| result.trim().to_owned()))
 }
