@@ -24,20 +24,25 @@ window.createControls = function createControls({ api, views, symbols }) {
   const sideTitle = $('controls-side-title');
   const gestureGroup = $('controls-gestures');
   const noiseSection = $('controls-noise');
+  const noiseDescription = noiseSection.querySelector('.group-footer');
   const noiseGroup = $('controls-noise-modes');
   const budCards = [...document.querySelectorAll('.bud-card')];
+  const shortcut = $('gesture-shortcut');
 
   let state = null;
   let side = 'left';
 
-  for (const [budSide, el] of Object.entries(batteryBuds)) {
-    el.addEventListener('click', () => {
-      if (!state?.connected || !state.capabilities.gestures) return;
-      side = budSide;
-      render(state);
-      views.open('view-controls');
-    });
+  function open(budSide, trigger) {
+    if (!state?.connected || !state.capabilities.gestures) return;
+    side = budSide;
+    render(state);
+    views.open('view-controls', trigger);
   }
+
+  for (const [budSide, el] of Object.entries(batteryBuds)) {
+    el.addEventListener('click', () => open(budSide, el));
+  }
+  shortcut.addEventListener('click', () => open(side, shortcut));
   $('controls-back').addEventListener('click', () => views.back());
 
   for (const card of budCards) {
@@ -53,6 +58,8 @@ window.createControls = function createControls({ api, views, symbols }) {
   const uiValue = (code) => (code in noiseCycles() ? NOISE_VALUE : code);
 
   async function openMenu(slot, button) {
+    const openedSide = side;
+    const address = state.address;
     const current = uiValue(state.gestures[side][slot.key]);
     const rect = button.getBoundingClientRect();
     const chosen = await api.popupMenu(
@@ -60,8 +67,9 @@ window.createControls = function createControls({ api, views, symbols }) {
       rect.left,
       rect.bottom + 4
     );
-    if (chosen !== null && chosen !== undefined && chosen !== current) {
-      api.setGesture(side, slot.key, chosen);
+    if (state.connected && state.address === address &&
+        chosen !== null && chosen !== undefined && chosen !== current) {
+      api.setGesture(openedSide, slot.key, chosen);
     }
   }
 
@@ -125,6 +133,11 @@ window.createControls = function createControls({ api, views, symbols }) {
     state = next;
     const caps = next.capabilities.gestures;
     const enabled = next.connected && Boolean(caps);
+    const canSetDial = enabled && caps.caseSlots.length > 0 && Object.keys(next.gestures.case).length > 0;
+    shortcut.hidden = !enabled || document.documentElement.dataset.platform !== 'macos';
+    const label = canSetDial ? 'Earbud and case controls' : 'Earbud controls';
+    shortcut.querySelector('.gesture-label').textContent = label;
+    shortcut.title = label;
     for (const [budSide, el] of Object.entries(batteryBuds)) {
       el.classList.toggle('clickable', enabled);
       el.title = enabled ? `${budSide === 'left' ? 'Left' : 'Right'} earbud controls` : '';
@@ -134,18 +147,26 @@ window.createControls = function createControls({ api, views, symbols }) {
       return;
     }
 
+    if (side === 'case' && !canSetDial) side = 'left';
     for (const card of budCards) {
       const selected = card.dataset.side === side;
+      if (card.dataset.side === 'case') card.hidden = !canSetDial;
       card.classList.toggle('on', selected);
       card.setAttribute('aria-checked', String(selected));
     }
-    sideTitle.textContent = side === 'left' ? 'Left Earbud' : 'Right Earbud';
-    gestureGroup.replaceChildren(...caps.slots.map(gestureRow));
+    const slots = side === 'case'
+      ? caps.caseSlots.filter((slot) => Object.hasOwn(next.gestures.case, slot.key))
+      : caps.slots;
+    sideTitle.textContent = { left: 'Left Earbud', right: 'Right Earbud', case: 'Smart Dial' }[side];
+    gestureGroup.replaceChildren(...slots.map(gestureRow));
 
     // Noise Control checkboxes for the gesture that's set to Noise Control.
-    const noiseSlot = caps.slots.find((s) => s.actions.some((a) => a.value === NOISE_VALUE));
+    const noiseSlot = slots.find((s) => s.actions.some((a) => a.value === NOISE_VALUE));
     const noiseCode = noiseSlot ? next.gestures[side][noiseSlot.key] : undefined;
     noiseSection.hidden = !(noiseCode in noiseCycles());
+    noiseDescription.textContent = side === 'case'
+      ? 'Press and hold cycles through the selected modes. Choose at least two.'
+      : 'Tap and hold cycles through the selected modes. Choose at least two.';
     if (!noiseSection.hidden) noiseGroup.replaceChildren(...noiseRows(noiseSlot.key, noiseCode));
   }
 

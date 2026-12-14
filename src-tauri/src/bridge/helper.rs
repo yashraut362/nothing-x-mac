@@ -3,8 +3,8 @@
 // The helper finds the earbuds, opens the channel and speaks JSON lines over
 // stdio (see native/mac/NXBridge.swift):
 //   stdout  {"type":"connected","name":"…","address":"…","modelId":"…"?} | {"type":"data","hex":"…"}
-//           {"type":"disconnected"} | {"type":"log","message":"…"}
-//   stdin   {"type":"write","hex":"…"} | {"type":"quit"}
+//           {"type":"disconnected"} | {"type":"devices",…} | {"type":"log","message":"…"}
+//   stdin   {"type":"write","hex":"…","address":"…"} | {"type":"select","address":"…"} | {"type":"quit"}
 // If the helper exits, it is started again after a short pause.
 
 use std::{
@@ -23,7 +23,7 @@ use serde_json::{json, Value};
 
 use super::{
     from_hex, to_hex,
-    transport::{Events, Transport},
+    transport::{DeviceList, Events, Transport},
 };
 
 const RESTART_DELAY: Duration = Duration::from_secs(3);
@@ -56,16 +56,20 @@ pub fn start(events: Arc<dyn Events>) -> HelperTransport {
 }
 
 impl HelperTransport {
-    fn send(&self, message: &Value) {
-        if let Some(stdin) = self.shared.stdin.lock().unwrap().as_mut() {
-            let _ = writeln!(stdin, "{message}").and_then(|()| stdin.flush());
-        }
+    fn send(&self, message: &Value) -> bool {
+        self.shared.stdin.lock().unwrap().as_mut().is_some_and(|stdin| {
+            writeln!(stdin, "{message}").and_then(|()| stdin.flush()).is_ok()
+        })
     }
 }
 
 impl Transport for HelperTransport {
-    fn write(&self, bytes: &[u8]) {
-        self.send(&json!({ "type": "write", "hex": to_hex(bytes) }));
+    fn write(&self, bytes: &[u8], address: &str) {
+        self.send(&json!({ "type": "write", "hex": to_hex(bytes), "address": address }));
+    }
+
+    fn select_device(&self, address: &str) -> bool {
+        self.send(&json!({ "type": "select", "address": address }))
     }
 
     /// Asks the helper to close its channel and exit; kills it only if it
@@ -116,6 +120,7 @@ fn supervise(shared: &Shared, events: &dyn Events) {
                     let _ = child.wait();
                 }
                 events.disconnected();
+                events.devices(DeviceList::default());
             }
             Err(err) => events.log(&format!("failed to start {}: {err}", path.display())),
         }
@@ -142,6 +147,11 @@ fn on_line(events: &dyn Events, line: &str) {
             }
         }
         Some("disconnected") => events.disconnected(),
+        Some("devices") => {
+            if let Ok(list) = serde_json::from_value::<DeviceList>(message) {
+                events.devices(list);
+            }
+        }
         Some("log") => events.log(text("message")),
         _ => {}
     }

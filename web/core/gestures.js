@@ -1,4 +1,4 @@
-// Gesture controls: what each tap gesture does on the left and right bud.
+// Gesture controls for the left and right bud and a supported charging case.
 //
 // Owns the `gestures` slice of device state:
 //   { left: { doubleTap: code, … }, right: { … }, pending: { 'left.doubleTap': true, … } }
@@ -18,8 +18,10 @@ const READ_BACK_MS = 400;
 const PENDING_TIMEOUT_MS = 4_000;
 
 function initialGestureState() {
-  return { left: {}, right: {}, pending: {} };
+  return { left: {}, right: {}, case: {}, pending: {} };
 }
+
+const slotsForSide = (caps, side) => side === 'case' ? caps.caseSlots : caps.slots;
 
 class Gestures {
   // send(command, payload), patch(partial), capabilities() -> caps, state() -> gestures slice
@@ -42,11 +44,14 @@ class Gestures {
     const caps = this.capabilities().gestures;
     if (!caps) return true;
 
-    const next = { left: { ...this.state().left }, right: { ...this.state().right } };
+    const { left, right, case: dial } = this.state();
+    const next = { left: { ...left }, right: { ...right }, case: { ...dial } };
     for (const record of decodeGestures(frame.payload)) {
       const side = Object.keys(caps.sides).find((s) => caps.sides[s] === record.device);
-      const slot = caps.slots.find((s) => s.type === record.type);
-      if (side && slot) next[side][slot.key] = record.action;
+      if (!side) continue;
+      const slot = slotsForSide(caps, side).find((s) =>
+        s.type === record.type && (s.button === undefined || s.button === record.button));
+      if (slot) next[side][slot.key] = record.action;
     }
     clearTimeout(this.pendingTimer);
     this.patch({ ...next, pending: {} });
@@ -57,11 +62,13 @@ class Gestures {
   // default) noise cycle.
   setAction(side, slotKey, value) {
     const caps = this.capabilities().gestures;
-    const slot = caps?.slots.find((s) => s.key === slotKey);
-    if (!slot || !caps.sides[side]) return;
+    if (!caps?.sides[side]) return;
+    const slot = slotsForSide(caps, side).find((s) => s.key === slotKey);
+    if (!slot) return;
     if (!slot.actions.some((a) => a.value === value)) return;
 
     const current = this.state()[side][slotKey];
+    if (side === 'case' && current === undefined) return;
     let code = value;
     if (value === NOISE_CONTROL) {
       if (isNoiseCode(current)) return; // already Noise Control
@@ -75,7 +82,8 @@ class Gestures {
   // set to Noise Control.
   setNoiseCycle(side, slotKey, cycle) {
     const caps = this.capabilities().gestures;
-    const slot = caps?.slots.find((s) => s.key === slotKey);
+    if (!caps?.sides[side]) return;
+    const slot = slotsForSide(caps, side).find((s) => s.key === slotKey);
     if (!slot || !isNoiseCode(this.state()[side]?.[slotKey])) return;
     const code = noiseCodeForCycle(cycle);
     if (code === null || code === this.state()[side][slotKey]) return;
@@ -89,7 +97,7 @@ class Gestures {
 
   #write(side, slot, code) {
     const caps = this.capabilities().gestures;
-    this.send(Command.SET_GESTURE, encodeGesture(caps.sides[side], slot.type, code));
+    this.send(Command.SET_GESTURE, encodeGesture(caps.sides[side], slot.type, code, slot.button));
 
     const key = `${side}.${slot.key}`;
     this.patch({

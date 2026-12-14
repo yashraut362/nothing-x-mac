@@ -33,9 +33,9 @@ const MODELS = [
   { name: 'Nothing Ear (open)', anc: FULL, bass: 0, inEar: false, ring: 'buds', eq: 'nothing', treble: 3400, spatial: 0, dual: 'yes', sound: null, gestures: null },
   { name: 'CMF Headphone Pro', anc: FULL, bass: 0, inEar: false, ring: 'headphone', eq: 'cmfNoDirac', treble: 3500, spatial: 28, dual: 'yes', sound: 'audiodo', gestures: null },
   { name: 'CMF Buds 2 Plus', anc: FULL, bass: 5, inEar: true, ring: 'buds', eq: 'cmfNoDirac', treble: 6900, spatial: 6, dual: 'yes', sound: 'audiodo', gestures: 'cmfTap' },
-  { name: 'CMF Buds Pro 2', anc: FULL, bass: 5, inEar: true, ring: 'buds', eq: 'cmf', treble: 6900, spatial: 6, dual: 'restart', sound: null, gestures: 'cmfTap' },
+  { name: 'CMF Buds Pro 2', alias: 'buds pro 2', anc: FULL, bass: 5, inEar: true, ring: 'buds', eq: 'cmf', treble: 6900, spatial: 6, dual: 'restart', sound: null, gestures: 'cmfTap', smartDial: true },
   { name: 'Nothing Ear (3a)', anc: FULL, bass: 0, inEar: true, ring: 'buds', eq: 'nothing', treble: 3400, spatial: 6, dual: 'yes', sound: null, gestures: null },
-  { name: 'Nothing Ear (a)', anc: FULL, bass: 5, inEar: true, ring: 'buds', eq: 'nothing', treble: 3400, spatial: 0, dual: 'yes', sound: null, gestures: null },
+  { name: 'Nothing Ear (a)', alias: 'ear (a)', anc: FULL, bass: 5, inEar: true, ring: 'buds', eq: 'nothing', treble: 3400, spatial: 0, dual: 'yes', sound: null, gestures: null },
   { name: 'Nothing Ear (3)', anc: FULL, bass: 5, inEar: true, ring: 'buds', eq: 'nothing', treble: 3400, spatial: 6, dual: 'yes', sound: 'audiodo', gestures: null },
   { name: 'Nothing ear (1)', anc: 53, bass: 0, inEar: true, ring: 'single', eq: 'nothingNoCustom', treble: 3400, spatial: 0, dual: 'none', sound: null, gestures: null },
   { name: 'CMF Clip Pro', anc: FULL, bass: 3, inEar: false, ring: 'buds', eq: 'cmfNoDirac', treble: 3400, spatial: 6, dual: 'yes', sound: null, gestures: null },
@@ -55,7 +55,7 @@ const DEFAULT_MODEL = { anc: FULL, bass: 5, inEar: true, ring: 'buds', eq: 'noth
 function modelForName(name = '') {
   const lower = name.toLowerCase();
   if (/\bheadphones?\s*\(?1\)?\s*pro\b/i.test(name)) return MODELS.find((m) => m.id === 'B192');
-  return MODELS.find((m) => lower.includes(m.name.toLowerCase())) ?? DEFAULT_MODEL;
+  return MODELS.find((m) => lower.includes(m.name.toLowerCase()) || lower === m.alias) ?? DEFAULT_MODEL;
 }
 
 // -> {
@@ -77,6 +77,7 @@ function capabilitiesForName(name, modelId) {
   if (hasBase) strengths = hasMid ? ['low', 'mid', 'high'] : ['low', 'high'];
 
   return {
+    model: model.name ?? null,
     pro: model.id === 'B192',
     form: model.form ?? null,
     transparency: Boolean(anc & ANC_BIT.TRANSPARENCY),
@@ -91,7 +92,7 @@ function capabilitiesForName(name, modelId) {
     dualConnection: dual !== 'none',
     dualRestarts: dual === 'restart',
     personalSound: sound,
-    gestures: gestureCapabilities(gestures),
+    gestures: gestureCapabilities(gestures, model.smartDial),
   };
 }
 

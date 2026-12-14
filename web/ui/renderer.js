@@ -2,6 +2,9 @@
 
 import { nx } from '../platform/nx.js';
 import { setupUpdates } from './updates.js';
+import { createDevicePicker } from './devices.js';
+import { createIsland } from './island.js';
+import { devicePortrait } from './device-art.js';
 
 const LOW_BATTERY = 20;
 // Created once the symbols arrive from the app shell.
@@ -12,7 +15,10 @@ let spatialAudio = null;
 let dualConnection = null;
 let controls = null;
 let equalizer = null;
+let devicePicker = null;
+let island = null;
 let lastState = null;
+let switchingTo = null;
 
 // One switch at a time across mode buttons and intensity segments.
 const switchLock = window.createSwitchLock({
@@ -29,9 +35,30 @@ function applySymbols(symbols) {
 }
 
 function renderHeader(state) {
-  $('#panel').classList.toggle('disconnected', !state.connected);
-  $('#device-name').textContent = state.connected ? state.name : 'No device';
-  $('#device-status').textContent = state.connected ? 'Connected' : 'Not connected';
+  const connected = state.connected && !switchingTo;
+  const mac = document.documentElement.dataset.platform === 'macos';
+  const panel = $('#panel');
+  const portrait = $('#device-portrait');
+  const art = mac && connected ? devicePortrait(state.name, state.capabilities.model) : null;
+  panel.classList.toggle('has-portrait', Boolean(art));
+  portrait.hidden = !art;
+  if (art && $('#island-shell').dataset.mode !== 'compact' && portrait.src !== art) {
+    portrait.src = art;
+  } else if (!art && portrait.hasAttribute('src')) {
+    portrait.removeAttribute('src');
+  }
+  panel.classList.toggle('disconnected', !connected);
+  panel.classList.toggle('switching', Boolean(switchingTo));
+  $('#device-name').textContent = switchingTo ?? (state.connected ? state.name : mac ? 'Connect your earbuds' : 'No device');
+  $('#device-status').textContent = switchingTo ? 'Connecting…' : state.connected ? 'Connected' : 'Not connected';
+  $('#empty-message').textContent = switchingTo
+    ? 'Opening the audio controls…'
+    : mac ? 'Pair or reconnect your Nothing or CMF earbuds to get started.'
+      : 'Connect your Nothing or CMF audio device in Bluetooth Settings.';
+  $('#open-bluetooth').hidden = !mac || connected || Boolean(switchingTo);
+  const bass = mac && state.capabilities.model === 'CMF Buds Pro 2' ? 'Ultra Bass' : 'Bass Enhance';
+  $('#bass-title').textContent = bass;
+  $('#bass-toggle').setAttribute('aria-label', bass);
 }
 
 function renderBattery(battery, caps) {
@@ -53,6 +80,7 @@ function renderBattery(battery, caps) {
     el.classList.toggle('low', Boolean(info && !info.charging && info.level <= LOW_BATTERY));
     el.querySelector('.pct').textContent = info ? `${info.level}%` : '—';
     el.querySelector('.fill').style.width = info ? `${info.level}%` : '0';
+    el.style.setProperty('--level', info ? info.level : 0);
   }
 }
 
@@ -75,6 +103,8 @@ function restoreNoiseControls() {
 
 function render(state) {
   lastState = state;
+  island?.render(state);
+  devicePicker?.render(state.address ?? null);
   renderHeader(state);
   renderBattery(state.battery, state.capabilities);
   const locked = state.capabilities.pro && state.flatEq !== false;
@@ -108,14 +138,22 @@ function applyPlatform(platform, appName) {
 
   // Windows flyouts keep their buttons in a bar along the bottom.
   if (platform === 'windows') $('#view-main footer').append($('.header-actions'));
+  // macOS keeps the main view to the device and its listening controls: the
+  // earbud controls join the toolbar and the credit moves to Quick Settings.
+  if (platform === 'macos') {
+    $('.header-actions').prepend($('#gesture-shortcut'));
+    $('#view-settings').append($('#made-by-link'));
+  }
 }
 
 async function main() {
-  const { accent, symbols, device, platform, appName, appVersion } = await nx.init();
+  const { accent, symbols, device, platform, appName, appVersion, island: initialIsland } = await nx.init();
   applyPlatform(platform, appName);
   renderAppVersion(appVersion);
-  document.documentElement.style.setProperty('--accent', accent);
-  nx.onAccent((c) => document.documentElement.style.setProperty('--accent', c));
+  if (platform !== 'macos') document.documentElement.style.setProperty('--accent', accent);
+  nx.onPanelShown(({ accent }) => {
+    if (platform !== 'macos') document.documentElement.style.setProperty('--accent', accent);
+  });
   applySymbols(symbols);
 
   strengthControl = window.createStrengthControl({
@@ -129,13 +167,27 @@ async function main() {
     symbols,
     onChange: (change) => nx.setBass(change),
   });
-  const views = window.createViews({ mainId: 'view-main' });
+  const views = window.createViews({ mainId: 'view-main', onDismiss: platform === 'macos' ? nx.dismiss : null });
   quickSettings = window.createQuickSettings({ api: nx, views });
   spatialAudio = window.createSpatialAudioTile({ api: nx, views });
   dualConnection = window.createDualConnectionTile({ api: nx, symbols });
   controls = window.createControls({ api: nx, views, symbols });
   equalizer = window.createEqualizer({ api: nx, views, symbols });
 
+  if (platform === 'macos') {
+    island = createIsland({ api: nx, views, initial: initialIsland ?? null });
+    nx.onIsland(() => {
+      if (lastState) renderHeader(lastState);
+    });
+    $('#open-bluetooth').addEventListener('click', () => nx.openBluetoothSettings());
+    devicePicker = createDevicePicker({
+      api: nx, views, symbol: symbols.headphones,
+      onChange: (name) => {
+        switchingTo = name;
+        if (lastState) renderHeader(lastState);
+      },
+    });
+  }
   render(device);
   nx.onDeviceState(render);
 
@@ -150,9 +202,31 @@ async function main() {
   $('#quit').addEventListener('click', () => nx.quit());
   setupUpdates(nx);
 
-  // Keep the window sized to the content as states change.
+  // The glance shows the device row: picture, name and battery. The
+  // full panel keeps growing for settings and other pages.
   const panel = $('#panel');
-  new ResizeObserver(() => nx.setHeight(panel.getBoundingClientRect().height)).observe(panel);
+  const glance = ['#device-portrait', '.device-badge', '.header-text', '.battery'];
+  let lastHeight;
+  let lastPreview;
+  const sizePanel = new ResizeObserver(() => {
+    const bounds = panel.getBoundingClientRect();
+    const height = Math.ceil(bounds.height);
+    let preview = height;
+    if (!panel.classList.contains('disconnected') && views.isOpen('view-main')) {
+      const bottom = Math.max(...glance.map((sel) => {
+        const el = $(`#view-main ${sel}`);
+        return el?.getClientRects().length ? el.getBoundingClientRect().bottom : 0;
+      }));
+      if (bottom > bounds.top) preview = Math.min(height, Math.ceil(bottom - bounds.top + 20));
+    }
+    if (height === lastHeight && preview === lastPreview) return;
+    lastHeight = height;
+    lastPreview = preview;
+    island?.setBody(height, preview);
+    nx.setHeight(height, preview);
+  });
+  sizePanel.observe(panel);
+  for (const view of document.querySelectorAll('#panel > .view')) sizePanel.observe(view);
 }
 
 main();

@@ -5,13 +5,32 @@
     <title>Nothing X Mac</title>
     <link rel="stylesheet" href="styles.css" />
     <link rel="stylesheet" href="styles.windows.css" />
+    <link rel="stylesheet" href="styles.notch.css" />
   </head>
   <body>
-    <div id="panel" class="panel">
+    <div id="island-shell">
+    <div id="island" class="island">
+    <span class="island-flare island-flare-left" aria-hidden="true"></span>
+    <span class="island-flare island-flare-right" aria-hidden="true"></span>
+    <div class="island-body">
+      <button type="button" id="island-trigger" class="island-top" aria-controls="panel" aria-expanded="false" aria-label="Open Nothing X" hidden>
+        <span class="island-wing island-wing-left" aria-hidden="true">
+          <span id="island-art-slot" class="island-art-slot" hidden>
+            <img id="island-art" class="island-art" alt="" decoding="async" />
+          </span>
+          <i class="sym island-glyph" data-sym="headphones"></i>
+          <span class="island-indicator"></span>
+        </span>
+        <span class="island-wing island-wing-right" aria-hidden="true">
+          <span class="island-ring"></span>
+        </span>
+      </button>
+    <div id="panel" class="panel disconnected">
       <!-- Main view: battery, noise control, bass -->
       <div class="view" id="view-main">
       <header class="header">
         <span class="device-badge"><i class="logo" aria-hidden="true"></i></span>
+        <button type="button" id="my-devices" class="my-devices-link" hidden>My devices</button>
         <div class="header-text">
           <div class="title" id="device-name">No device</div>
           <div class="subtitle" id="device-status">Not connected</div>
@@ -27,11 +46,13 @@
             <i class="sym" data-sym="power"></i>
           </button>
         </div>
+        <img id="device-portrait" class="device-portrait" width="156" height="104" alt="" decoding="async" hidden />
       </header>
 
-      <p class="empty" id="empty-message">
-        Connect your Nothing or CMF audio device in Bluetooth settings.
-      </p>
+      <div class="empty">
+        <p id="empty-message">Connect your Nothing or CMF audio device in Bluetooth settings.</p>
+        <button type="button" class="bluetooth-action" id="open-bluetooth" hidden>Open Bluetooth Settings</button>
+      </div>
 
       <div class="connected-only">
       <section class="battery" aria-label="Battery">
@@ -69,7 +90,7 @@
         <div class="options" role="radiogroup" id="noise-options">
           <button class="row option" role="radio" data-mode="anc">
             <span class="option-icon"><i class="sym" data-sym="anc"></i></span>
-            <span class="row-label">Noise Cancellation</span>
+            <span class="row-label">Noise cancellation</span>
           </button>
           <button class="row option" role="radio" data-mode="transparency">
             <span class="option-icon"><i class="sym" data-sym="transparency"></i></span>
@@ -89,8 +110,8 @@
 
       <hr id="bass-separator" hidden />
 
-      <section class="section" id="bass-section" aria-label="Bass Enhance" hidden>
-        <div class="section-title">Bass Enhance</div>
+      <section class="section" id="bass-section" aria-labelledby="bass-title" hidden>
+        <div class="section-title" id="bass-title">Bass Enhance</div>
         <div class="bass-row">
           <button class="bass-toggle" id="bass-toggle" role="switch" aria-checked="false" aria-label="Bass Enhance">
             <i class="sym" data-sym="bassToggle"></i>
@@ -102,6 +123,10 @@
           </div>
         </div>
       </section>
+      <button type="button" class="gesture-shortcut" id="gesture-shortcut" title="Earbud controls" hidden>
+        <i class="sym" data-sym="gestures" aria-hidden="true"></i>
+        <span class="gesture-label">Earbud controls</span>
+      </button>
       </div>
 
       <footer>
@@ -114,6 +139,17 @@
           title="Open the update on GitHub" hidden></button>
       </footer>
       </div>
+
+      <section class="view" id="view-devices" aria-labelledby="devices-title" hidden>
+        <header class="qs-header">
+          <button type="button" class="icon-btn" id="devices-back" aria-label="Back">
+            <i class="sym" data-sym="back" aria-hidden="true"></i>
+          </button>
+          <div class="title" id="devices-title">My devices</div>
+        </header>
+        <ul class="device-list" id="devices-list"></ul>
+        <p class="devices-feedback" id="devices-feedback" role="status"></p>
+      </section>
 
       <!-- Quick Settings view, opened from the gear -->
       <div class="view" id="view-settings" hidden>
@@ -194,7 +230,7 @@
           <div class="title">Controls</div>
         </header>
 
-        <div class="bud-picker" role="radiogroup" aria-label="Earbud">
+        <div class="bud-picker" role="radiogroup" aria-label="Device controls">
           <button class="bud-card" data-side="left" role="radio">
             <i class="sym bud-card-icon" data-sym="budLeft"></i>
             <span>Left</span>
@@ -202,6 +238,10 @@
           <button class="bud-card" data-side="right" role="radio">
             <i class="sym bud-card-icon" data-sym="budRight"></i>
             <span>Right</span>
+          </button>
+          <button class="bud-card" data-side="case" role="radio" hidden>
+            <i class="sym bud-card-icon" data-sym="case" aria-hidden="true"></i>
+            <span>Smart Dial</span>
           </button>
         </div>
 
@@ -276,6 +316,9 @@
           </div>
         </div>
       </div>
+    </div>
+    </div>
+    </div>
     </div>
 
     <script src="ui/views.js"></script>

@@ -10,7 +10,7 @@
         "label": "popover",
         "url": "index.html",
         "title": "Nothing X Mac",
-        "width": 300,
+        "width": 464,
         "height": 360,
         "visible": false,
         "focus": false,
@@ -23,12 +23,7 @@
         "alwaysOnTop": true,
         "skipTaskbar": true,
         "acceptFirstMouse": true,
-        "backgroundThrottling": "disabled",
-        "windowEffects": {
-          "effects": ["menu"],
-          "state": "active",
-          "radius": 12
-        }
+        "backgroundThrottling": "disabled"
       }
     ]
   },

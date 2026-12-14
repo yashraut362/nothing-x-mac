@@ -10,6 +10,8 @@
 mod bridge;
 mod commands;
 mod eq_presets;
+#[cfg(target_os = "macos")]
+mod island;
 mod login_item;
 mod platform;
 mod popover;
@@ -29,6 +31,8 @@ pub fn app_name(app: &AppHandle) -> String {
 
 fn main() {
     let builder = tauri::Builder::default();
+    #[cfg(target_os = "macos")]
+    let builder = builder.manage(island::State::default());
     // The plugin must see duplicate launches before the Bluetooth setup runs.
     #[cfg(windows)]
     let builder = builder.plugin(tauri_plugin_single_instance::init(|app, args, _| {
@@ -50,13 +54,19 @@ fn main() {
             eq_presets::read_eq_presets,
             eq_presets::write_eq_presets,
             commands::set_height,
+            commands::set_island_mode,
+            commands::set_island_hit,
+            commands::dismiss_panel,
             commands::set_tooltip,
             commands::open_author,
+            commands::open_bluetooth_settings,
             updates::update_status,
             updates::check_for_updates,
             updates::open_update_release,
             commands::quit,
             commands::bridge_connection,
+            commands::bridge_devices,
+            commands::bridge_select_device,
             commands::bridge_write,
             popup_menu::popup_menu,
         ])
@@ -77,6 +87,8 @@ fn main() {
             login_item::enable_on_first_run(&handle);
             app.manage(bridge::Bridge::start(&handle));
             tray::create(&handle)?;
+            #[cfg(target_os = "macos")]
+            island::start(&handle);
             updates::start(handle.clone());
             #[cfg(windows)]
             if !tray_guide::is_startup(std::env::args()) {

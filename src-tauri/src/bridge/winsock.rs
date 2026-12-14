@@ -101,7 +101,7 @@ pub fn start(events: Arc<dyn Events>) -> WinsockTransport {
 impl Transport for WinsockTransport {
     /// Queues the bytes and returns at once. Sending can block when the link
     /// stalls, and this is called from the app's main thread.
-    fn write(&self, bytes: &[u8]) {
+    fn write(&self, bytes: &[u8], _address: &str) {
         if self.shared.socket.load(Ordering::SeqCst) != NO_SOCKET {
             // A full queue means the link is stuck; dropping the frame is fine,
             // the page re-reads settings it didn't get confirmed.

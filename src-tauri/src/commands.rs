@@ -7,7 +7,7 @@ use serde_json::Value;
 use tauri::{AppHandle, State, WebviewWindow};
 use tauri_plugin_opener::OpenerExt;
 
-use crate::{app_name, bridge::Bridge, platform, popover, tray, AUTHOR_URL};
+use crate::{app_name, bridge::{Bridge, DeviceList}, platform, popover, tray, AUTHOR_URL};
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -21,6 +21,8 @@ pub struct InitInfo {
     accent: String,
     /// System symbols as image data URLs, used as CSS masks.
     symbols: BTreeMap<&'static str, Option<String>>,
+    #[cfg(target_os = "macos")]
+    island: Option<crate::island::Presentation>,
 }
 
 #[tauri::command]
@@ -31,13 +33,52 @@ pub fn init(app: AppHandle) -> InitInfo {
         platform: platform::NAME,
         accent: platform::accent_color(),
         symbols: platform::symbols(),
+        #[cfg(target_os = "macos")]
+        island: crate::island::presentation(&app),
     }
 }
 
 /// Keeps the window as tall as the panel's content.
 #[tauri::command]
-pub fn set_height(app: AppHandle, window: WebviewWindow, height: f64) {
-    popover::set_height(&app, &window, height);
+pub fn set_height(app: AppHandle, window: WebviewWindow, height: f64, preview: Option<f64>) {
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || popover::set_height(&handle, &window, height, preview));
+}
+
+#[tauri::command]
+pub fn set_island_mode(app: AppHandle, mode: String) {
+    #[cfg(target_os = "macos")]
+    {
+        use crate::island::{self, Mode};
+        let mode = match mode.as_str() {
+            "compact" => Mode::Compact,
+            "preview" => Mode::Preview,
+            "expanded" => Mode::Expanded,
+            _ => return,
+        };
+        let handle = app.clone();
+        let _ = app.run_on_main_thread(move || { island::set_mode(&handle, mode); });
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = (app, mode);
+}
+
+/// The size the island is settling to, so only that shape takes the mouse.
+#[tauri::command]
+pub fn set_island_hit(app: AppHandle, width: f64, height: f64) {
+    #[cfg(target_os = "macos")]
+    {
+        let handle = app.clone();
+        let _ = app.run_on_main_thread(move || crate::island::set_hit_size(&handle, width, height));
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = (app, width, height);
+}
+
+#[tauri::command]
+pub fn dismiss_panel(app: AppHandle) {
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || popover::hide(&handle));
 }
 
 #[tauri::command]
@@ -48,6 +89,16 @@ pub fn set_tooltip(app: AppHandle, text: String) {
 #[tauri::command]
 pub fn open_author(app: AppHandle) {
     open_in_browser(&app, AUTHOR_URL);
+}
+
+#[tauri::command]
+pub fn open_bluetooth_settings(app: AppHandle) {
+    #[cfg(target_os = "macos")]
+    if let Err(err) = app.opener().open_url("x-apple.systempreferences:com.apple.BluetoothSettings", None::<&str>) {
+        eprintln!("[shell] could not open Bluetooth Settings: {err}");
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = app;
 }
 
 fn open_in_browser(app: &AppHandle, url: &str) {
@@ -67,8 +118,18 @@ pub fn bridge_connection(bridge: State<Bridge>) -> Option<Value> {
     bridge.connection()
 }
 
+#[tauri::command]
+pub fn bridge_devices(bridge: State<Bridge>) -> DeviceList {
+    bridge.devices()
+}
+
+#[tauri::command]
+pub fn bridge_select_device(bridge: State<Bridge>, address: String) -> bool {
+    bridge.select_device(&address)
+}
+
 /// Sends raw bytes (hex) to the earbuds.
 #[tauri::command]
-pub fn bridge_write(bridge: State<Bridge>, hex: String) {
-    bridge.write(&hex);
+pub fn bridge_write(bridge: State<Bridge>, hex: String, address: String) {
+    bridge.write(&hex, &address);
 }
