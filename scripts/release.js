@@ -7,9 +7,9 @@
 // Run through `npm run release`, which builds the universal app first
 // (npm run dist).
 //
-// The Windows installer is built on GitHub (.github/workflows/windows-build.yml).
-// Download it into the same folder, then run `npm run release:checksums` to
-// add it to SHA256SUMS.txt. Anything else in the folder (the installer, the
+// Releases are published by GitHub (.github/workflows/release.yml), which runs
+// this script for the Mac files. To add a Windows installer to a local build, put
+// it in the same folder and run `npm run release:checksums`. Anything else in the folder (the installer, the
 // release notes) is left alone when the Mac files are rebuilt.
 
 const { execFileSync } = require('node:child_process');

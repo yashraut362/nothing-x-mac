@@ -1,0 +1,145 @@
+# Lints, tests and builds the Mac and Windows apps.
+#
+# Runs on pull requests to `main` that touch the app, by hand from the Actions
+# tab, and as the build step of release.yml. The installers are attached to the
+# run as artifacts. Mac builds are ad-hoc signed, Windows builds are unsigned.
+
+name: Build
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'web/**'
+      - 'src-tauri/**'
+      - 'native/**'
+      - 'scripts/**'
+      - 'test/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/build.yml'
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      version:
+        description: Version to build (default is the one in package.json)
+        type: string
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  # Platform-independent checks, on the cheapest runner, before the real builds.
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Check JavaScript syntax
+        run: npm run lint
+      - name: Check Rust formatting
+        run: cargo fmt --check --manifest-path src-tauri/Cargo.toml
+
+  # Each app needs its own OS: the Mac one links Apple frameworks and compiles a
+  # Swift helper, the Windows one uses WinSock and the NSIS bundler. Clippy and
+  # the tests run here too, because much of the Rust code is per-platform.
+  build:
+    needs: lint
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: mac
+            os: macos-latest
+            targets: aarch64-apple-darwin x86_64-apple-darwin
+            build: release
+          - platform: windows
+            os: windows-latest
+            targets: x86_64-pc-windows-msvc
+            build: dist:windows
+    name: build (${{ matrix.platform }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+
+      # Rust is preinstalled on the runners; make sure it is current.
+      - name: Update Rust
+        run: |
+          rustup update stable --no-self-update
+          rustup default stable
+          rustup component add clippy
+          rustup target add ${{ matrix.targets }}
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: src-tauri
+
+      - name: Install dependencies
+        run: npm ci
+
+      # tauri.conf.json reads its version from package.json.
+      - name: Set version
+        if: inputs.version
+        env:
+          VERSION: ${{ inputs.version }}
+        run: npm version "$VERSION" --no-git-tag-version --allow-same-version
+
+      # The Rust build script expects the helper to exist.
+      - name: Build Bluetooth helper
+        if: matrix.platform == 'mac'
+        run: npm run build:bridge
+
+      - name: Clippy
+        run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets --locked -- -D warnings
+
+      - name: Test
+        run: |
+          npm test
+          cargo test --manifest-path src-tauri/Cargo.toml --locked
+
+      - name: Build
+        run: npm run ${{ matrix.build }}
+
+      # The app's update check looks for exactly this file name. The version is
+      # spelled out because the cached build folder can hold older installers.
+      - name: Name the Windows installer for release
+        if: matrix.platform == 'windows'
+        run: |
+          version=$(node -p "require('./package.json').version")
+          mkdir -p "release/v$version"
+          cp "src-tauri/target/release/bundle/nsis/Nothing X Windows_${version}_x64-setup.exe" \
+            "release/v$version/Nothing-X-Windows-$version-x64-setup.exe"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: installer-${{ matrix.platform }}
+          path: |
+            release/v*/*.dmg
+            release/v*/*.zip
+            release/v*/*.exe
+          if-no-files-found: error
+
+      - name: Upload portable Windows exe
+        if: matrix.platform == 'windows'
+        uses: actions/upload-artifact@v7
+        with:
+          name: portable-windows
+          path: src-tauri/target/release/Nothing X Windows.exe
+          if-no-files-found: error

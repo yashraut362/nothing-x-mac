@@ -91,7 +91,8 @@ fn symbol_data_url(name: &str) -> Option<String> {
         let image = image.imageWithSymbolConfiguration(&config)?;
         let tiff = image.TIFFRepresentation()?;
         let bitmap = NSBitmapImageRep::imageRepWithData(&tiff)?;
-        bitmap.representationUsingType_properties(NSBitmapImageFileType::PNG, &NSDictionary::new())?
+        bitmap
+            .representationUsingType_properties(NSBitmapImageFileType::PNG, &NSDictionary::new())?
     };
     Some(format!("data:image/png;base64,{}", STANDARD.encode(png.to_vec())))
 }

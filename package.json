@@ -12,6 +12,7 @@
   "license": "MIT",
   "scripts": {
     "test": "node --test test/*.test.mjs",
+    "lint": "find web scripts test -name '*.js' -o -name '*.mjs' | xargs -n 1 node --check",
     "build:bridge": "scripts/build-bridge.sh",
     "build:icon": "node scripts/build-icon.js",
     "start": "tauri dev --no-dev-server",

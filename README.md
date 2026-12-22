@@ -82,6 +82,15 @@ Pair and connect your earbuds in your computer's Bluetooth settings first.
 
 ### Mac
 
+With [Homebrew](https://brew.sh):
+
+```bash
+brew tap yashraut362/nothing-x-mac https://github.com/yashraut362/nothing-x-mac
+brew install --cask nothing-x-mac
+```
+
+Then continue with step 2. To install by hand:
+
 1. Download the latest **.dmg** from [Releases](https://github.com/yashraut362/nothing-x-mac/releases/latest),
    open it and drag **Nothing X Mac** into **Applications**.
 2. Open it once. The app isn't notarized by Apple, so macOS blocks it the first
@@ -195,8 +204,28 @@ On Windows:
 npm run dist:windows  # installer -> src-tauri/target/release/bundle/nsis/
 ```
 
-The Windows installer is also built on GitHub (`.github/workflows/windows-build.yml`)
-and attached to the workflow run.
+Run the same checks as CI:
+
+```bash
+npm run lint && npm test
+cd src-tauri && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
+```
+
+(On a Mac, run `npm run build:bridge` once before the Cargo commands.)
+
+GitHub Actions does the rest:
+
+- **Pull requests to `main`** (`.github/workflows/build.yml`): lints, tests and
+  builds both apps when a change touches the app. The installers are attached to
+  the workflow run.
+- **Pushes to `main`** (`.github/workflows/release.yml`): builds both apps the same
+  way, publishes a GitHub release with generated notes, and updates the Homebrew
+  cask (`Casks/nothing-x-mac.rb`). Changes that only touch docs, tests, scripts or
+  workflows don't release.
+
+Each release raises the patch number of the last one. For a minor or major
+release, include the new version in the change:
+`npm version minor --no-git-tag-version`.
 
 Mac builds are ad-hoc signed, not notarized. Windows builds are not code-signed.
 
@@ -221,7 +250,8 @@ src-tauri/                App shell (Rust): tray icon, panel window, native menu
   tauri.*.conf.json       Shared config plus one file per OS (window, bundle)
 native/mac/NXBridge.swift Mac Bluetooth helper: finds the buds, relays raw bytes over stdio
 scripts/                  Helper, icon and release builds
-.github/workflows/        Windows installer build
+Casks/                    Homebrew cask (this repo is its own tap)
+.github/workflows/        Pull request builds and releases
 ```
 
 ## About the author

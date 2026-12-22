@@ -53,7 +53,14 @@ fn show(
     let menu = Menu::new(app)?;
     for (index, item) in items.iter().enumerate() {
         let id = format!("{ID_PREFIX}{index}");
-        menu.append(&CheckMenuItem::with_id(app, id, &item.label, true, item.checked, None::<&str>)?)?;
+        menu.append(&CheckMenuItem::with_id(
+            app,
+            id,
+            &item.label,
+            true,
+            item.checked,
+            None::<&str>,
+        )?)?;
     }
 
     let open = &app.state::<PopoverState>().popup_menu_open;

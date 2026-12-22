@@ -148,9 +148,9 @@ fn position(app: &AppHandle, window: &WebviewWindow, anchor: &Rect) {
         x = x.clamp(left, right.max(left));
     }
     let icon_centre_y = icon_pos.y + icon_size.height / 2.0;
-    let screen_centre_y = monitor.as_ref().map_or(f64::MAX, |m| {
-        f64::from(m.position().y) + f64::from(m.size().height) / 2.0
-    });
+    let screen_centre_y = monitor
+        .as_ref()
+        .map_or(f64::MAX, |m| f64::from(m.position().y) + f64::from(m.size().height) / 2.0);
     let opens_upward = icon_centre_y > screen_centre_y;
     state.opens_upward.store(opens_upward, Ordering::SeqCst);
 

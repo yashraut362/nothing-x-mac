@@ -31,7 +31,8 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
         login_item::is_enabled(),
         None::<&str>,
     )?;
-    let author = MenuItem::with_id(app, AUTHOR, "Made by Yash Raut · yashraut.me", true, None::<&str>)?;
+    let author =
+        MenuItem::with_id(app, AUTHOR, "Made by Yash Raut · yashraut.me", true, None::<&str>)?;
     let name = app_name(app);
     let quit = MenuItem::with_id(app, QUIT, format!("Quit {name}"), true, None::<&str>)?;
     #[cfg(windows)]

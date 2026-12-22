@@ -214,7 +214,8 @@ fn connect_to_earbuds(
         if retries.get(&device.address).is_some_and(|retry| Instant::now() < retry.next_attempt) {
             continue;
         }
-        let Ok(socket) = (unsafe { socket(i32::from(AF_BTH), SOCK_STREAM, BTHPROTO_RFCOMM as i32) })
+        let Ok(socket) =
+            (unsafe { socket(i32::from(AF_BTH), SOCK_STREAM, BTHPROTO_RFCOMM as i32) })
         else {
             continue;
         };

@@ -5,7 +5,10 @@ fn release(tag: &str, assets: &[&str]) -> Release {
         tag_name: tag.into(),
         draft: false,
         prerelease: false,
-        assets: assets.iter().map(|&name| Asset { name: name.into(), state: "uploaded".into() }).collect(),
+        assets: assets
+            .iter()
+            .map(|&name| Asset { name: name.into(), state: "uploaded".into() })
+            .collect(),
     }
 }
 
@@ -13,9 +16,18 @@ fn release(tag: &str, assets: &[&str]) -> Release {
 fn compares_versions_and_requires_the_platform_installer() {
     let installed = Version::new(0, 9, 0);
     let assets = ["Nothing-X-Mac-0.10.0-universal.dmg", "Nothing-X-Windows-0.10.0-x64-setup.exe"];
-    assert_eq!(release("v0.10.0", &assets).status(&installed, "macos"), Status::Available("v0.10.0".into()));
-    assert_eq!(release("v0.10.0", &assets[..1]).status(&installed, "windows"), Status::InstallerPending);
-    assert_eq!(release("v0.10.0", &["Nothing X Windows.exe"]).status(&installed, "windows"), Status::InstallerPending);
+    assert_eq!(
+        release("v0.10.0", &assets).status(&installed, "macos"),
+        Status::Available("v0.10.0".into())
+    );
+    assert_eq!(
+        release("v0.10.0", &assets[..1]).status(&installed, "windows"),
+        Status::InstallerPending
+    );
+    assert_eq!(
+        release("v0.10.0", &["Nothing X Windows.exe"]).status(&installed, "windows"),
+        Status::InstallerPending
+    );
     assert_eq!(release("v0.9.0", &[]).status(&installed, "macos"), Status::UpToDate);
     assert_eq!(release("v0.8.0", &[]).status(&installed, "macos"), Status::UpToDate);
 }
