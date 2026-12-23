@@ -1,0 +1,832 @@
+/* macOS: a black, Dynamic Island–style surface. On a notched display it grows
+   out of the camera housing (see ui/island.js); elsewhere the same panel opens
+   from the menu bar. */
+
+@property --level {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 0;
+}
+
+:root[data-platform="macos"] {
+  --accent: #f5f5f7;
+  --surface: #000;
+  --surface-raised: #000;
+  --fill: #1c1c1e;
+  --fill-2: #2c2c2e;
+  --fill-3: #3a3a3c;
+  --text: #f5f5f7;
+  --text-secondary: #8e8e93;
+  --text-tertiary: #636366;
+  --separator: rgba(255, 255, 255, .08);
+  --hover: rgba(255, 255, 255, .07);
+  --chip: var(--fill);
+  --batt-outline: #636366;
+  --batt-low: #ff453a;
+  --signal: #ff3b30;
+  --segment-on: var(--fill-3);
+  --segment-on-shadow: none;
+  --label-font: ui-rounded, -apple-system, system-ui, sans-serif;
+  /* Springs sampled from the island's own (ui/spring.js). */
+  --spring: linear(0, .057, .188, .346, .503, .642, .758, .847, .913, .959, .989, 1.007, 1.016, 1.02, 1.02, 1.017, 1.014, 1.011, 1.008, 1.006, 1.004, 1.002, 1.001, 1, 1);
+  --smooth: linear(0, .087, .258, .433, .584, .703, .793, .857, .903, .935, .956, .971, .981, .988, .992, .995, 1);
+  color-scheme: dark;
+}
+[data-platform="macos"] body {
+  font-family: -apple-system, system-ui, sans-serif;
+  font-size: 13px;
+  letter-spacing: -.003em;
+}
+[data-platform="macos"] :is(button, input, select, [tabindex]):focus-visible {
+  outline: 2px solid rgba(255, 255, 255, .55);
+  outline-offset: 2px;
+}
+
+/* ---- Without a notch: a floating black panel ---- */
+.island, .island-body { display: contents; }
+[data-platform="macos"] #island-shell:not(.physical-notch) .panel {
+  max-height: 720px;
+  overflow: auto;
+  padding: 18px 22px 22px;
+  border: 1px solid var(--separator);
+  border-radius: 28px;
+  background: var(--surface);
+}
+
+/* ---- The island ---- */
+.physical-notch {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.physical-notch .island {
+  display: block;
+  position: absolute;
+  top: 0;
+  left: 50%;
+  width: var(--island-compact);
+  height: var(--island-header);
+  translate: -50% 0;
+  pointer-events: auto;
+}
+/* Concave shoulders meet the screen edge, and the bottom corners round out as
+   the island grows. ui/island.js sizes the shoulders, corners and shadow every
+   frame with plain properties: WebKit keeps style data for every value a CSS
+   custom property takes, so animating one grew memory with each open. */
+.island-flare { display: none; }
+.physical-notch .island-flare {
+  display: block;
+  position: absolute;
+  top: 0;
+  width: 6px;
+  height: 6px;
+}
+.physical-notch .island-flare-left {
+  left: 0;
+  background: radial-gradient(100% 100% at 0 100%, transparent calc(100% - .5px), #000 100%);
+}
+.physical-notch .island-flare-right {
+  right: 0;
+  background: radial-gradient(100% 100% at 100% 100%, transparent calc(100% - .5px), #000 100%);
+}
+.physical-notch .island-body {
+  display: block;
+  position: absolute;
+  inset: 0 6px;
+  overflow: hidden;
+  border-radius: 0 0 10px 10px;
+  background: #000;
+}
+
+/* Compact: device on the left, battery on the right, the camera between. */
+.physical-notch .island-top {
+  display: flex;
+  position: absolute;
+  z-index: 1;
+  top: 0;
+  left: 50%;
+  width: calc(var(--island-compact) - 12px);
+  height: var(--island-header);
+  translate: -50% 0;
+  /* Wing, camera housing, wing: content hugs the housing at the same gap on both sides. */
+  --wing-gap: 9px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--island-notch) minmax(0, 1fr);
+  align-items: center;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  cursor: default;
+}
+.physical-notch .island-top:focus-visible { outline: none; }
+.physical-notch .island-top:focus-visible .island-wing-left {
+  border-radius: 8px;
+  outline: 1px solid rgba(255, 255, 255, .5);
+  outline-offset: 2px;
+}
+.island-wing {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 100%;
+}
+.island-wing-left {
+  grid-column: 1;
+  justify-content: flex-end;
+  padding-right: var(--wing-gap);
+}
+.island-wing-right {
+  grid-column: 3;
+  justify-content: flex-start;
+  padding-left: var(--wing-gap);
+}
+.island-art-slot {
+  position: relative;
+  width: 24px;
+  height: 16px;
+  /* The artwork has ~1.5px of transparent margin at this size. */
+  margin-right: -1.5px;
+}
+/* Drawn at device-row size and scaled down when compact, so it stays sharp
+   while island.js carries it into the device row. */
+.island-art {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 92px;
+  height: 62px;
+  object-fit: contain;
+  transform: scale(.26);
+  transform-origin: 0 0;
+  pointer-events: none;
+}
+.island-ring { pointer-events: none; }
+/* The device row's own picture keeps its space; the island's copy is drawn over it. */
+.physical-notch .device-portrait { visibility: hidden; }
+.island-indicator { order: -1; }
+.island-glyph { width: 14px; height: 14px; color: var(--text); }
+.island-top.has-art .island-glyph { display: none; }
+.island-indicator {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: transparent;
+  transition: background-color 300ms ease, box-shadow 300ms ease;
+}
+.island-top[data-noise="anc"] .island-indicator {
+  background: var(--signal);
+  box-shadow: 0 0 6px rgb(255 59 48 / .7);
+}
+.island-top[data-noise="transparency"] .island-indicator { background: var(--text); }
+.island-top[data-connected="false"] .island-wing-right { visibility: hidden; }
+.island-top[data-connected="false"] .island-wing-left { opacity: .45; }
+.island-ring {
+  --ring: #30d158;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: conic-gradient(var(--ring) calc(var(--level) * 1%), var(--fill-3) 0);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 2.6px), #000 calc(100% - 2.2px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 2.6px), #000 calc(100% - 2.2px));
+  transition: --level 700ms var(--smooth);
+}
+.island-top.low-battery .island-ring { --ring: var(--signal); }
+
+/* Expanded content: fixed width, so the spring never reflows it. It blurs in
+   once the shape has momentum and blurs out before the shape closes. */
+[data-platform="macos"] .physical-notch .panel {
+  position: absolute;
+  top: var(--island-header);
+  left: 50%;
+  /* The body sits inside the two shoulders. */
+  width: calc(var(--island-panel) - 28px);
+  max-height: var(--island-panel-max-height);
+  padding: 8px 20px 20px;
+  overflow: visible;
+  translate: -50% 0;
+  transform-origin: 50% 0;
+}
+/* The glance shows only the device row. The rest stays hidden while the
+   island is collapsed too, so closing the glance doesn't flash it in. */
+.physical-notch #view-main :is(#noise-section, #bass-section, .header-actions, #my-devices, footer) {
+  transition: opacity 280ms ease 90ms, filter 320ms ease 70ms;
+}
+.physical-notch:not([data-mode="expanded"]) #view-main :is(#noise-section, #bass-section, .header-actions, #my-devices, footer) {
+  opacity: 0;
+  filter: blur(8px);
+  transition: opacity 120ms ease, filter 120ms ease;
+}
+.physical-notch .view:not(#view-main) {
+  max-height: calc(var(--island-panel-max-height) - 30px);
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+.physical-notch .view::-webkit-scrollbar { display: none; }
+
+/* Toolbar in the wings beside the camera. */
+.physical-notch #my-devices {
+  position: absolute;
+  z-index: 2;
+  top: calc(-1 * var(--island-header));
+  left: 16px;
+  height: var(--island-header);
+  padding: 0 4px;
+}
+.physical-notch .header-actions {
+  position: absolute;
+  z-index: 2;
+  top: calc(-1 * var(--island-header));
+  right: 12px;
+  height: var(--island-header);
+}
+.physical-notch #quit { display: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  .island-ring,
+  .physical-notch #view-main :is(#noise-section, #bass-section, .header-actions, #my-devices, footer) {
+    transition: none;
+  }
+}
+
+/* ---- Main view ---- */
+[data-platform="macos"] #view-main {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-areas:
+    "toolbar toolbar toolbar"
+    "art title battery"
+    "empty empty empty"
+    "noise noise noise"
+    "bass bass bass"
+    "foot foot foot";
+  column-gap: 14px;
+  align-items: center;
+}
+[data-platform="macos"] #view-main .header,
+[data-platform="macos"] .panel:not(.disconnected) #view-main .connected-only { display: contents; }
+[data-platform="macos"] #view-main hr { display: none; }
+
+[data-platform="macos"] #my-devices {
+  grid-area: toolbar;
+  justify-self: start;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 0;
+  background: none;
+  color: var(--text-secondary);
+  font: 500 12px/1 -apple-system, system-ui, sans-serif;
+  cursor: default;
+  transition: color 150ms ease;
+}
+[data-platform="macos"] #my-devices:hover { color: var(--text); }
+[data-platform="macos"] #my-devices::after {
+  content: "";
+  width: 6px;
+  height: 10px;
+  background: currentColor;
+  -webkit-mask: var(--chevron) center / contain no-repeat;
+  mask: var(--chevron) center / contain no-repeat;
+}
+[data-platform="macos"] .header-actions {
+  grid-area: toolbar;
+  justify-self: end;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+[data-platform="macos"] .header-actions .icon-btn,
+[data-platform="macos"] .header-actions .gesture-shortcut {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: default;
+  transition: background-color 150ms ease, color 150ms ease;
+}
+[data-platform="macos"] .header-actions :is(.icon-btn, .gesture-shortcut):hover {
+  background: var(--fill-2);
+  color: var(--text);
+}
+[data-platform="macos"] .header-actions :is(.icon-btn, .gesture-shortcut) .sym { width: 16px; height: 16px; }
+[data-platform="macos"] .header-actions .gesture-shortcut[hidden] { display: none; }
+[data-platform="macos"] .gesture-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+[data-platform="macos"] .header-actions .icon-btn:disabled,
+[data-platform="macos"] .disconnected .header-actions :is(#equalizer, .gesture-shortcut) {
+  display: none;
+}
+
+/* Device row: picture, name, battery rings. */
+.device-portrait {
+  grid-area: art;
+  width: 92px;
+  height: 62px;
+  object-fit: contain;
+  filter: drop-shadow(0 8px 14px rgb(255 255 255 / .06));
+}
+[data-platform="macos"] .device-badge {
+  grid-area: art;
+  display: grid;
+  width: 56px;
+  height: 56px;
+  margin: 3px 0;
+  place-items: center;
+  border-radius: 18px;
+  background: var(--fill);
+  color: var(--text-secondary);
+}
+[data-platform="macos"] .has-portrait .device-badge { display: none; }
+[data-platform="macos"] .device-badge .logo { width: 24px; height: 21px; }
+[data-platform="macos"] .header-text {
+  grid-area: title;
+  min-width: 0;
+  padding: 0;
+}
+[data-platform="macos"] .header .title {
+  font: 600 17px/1.18 -apple-system, system-ui, sans-serif;
+  letter-spacing: -.022em;
+  overflow-wrap: anywhere;
+}
+[data-platform="macos"] .header .subtitle {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  margin-top: 4px;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+[data-platform="macos"] .header .subtitle::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #30d158;
+}
+[data-platform="macos"] .panel.disconnected:not(.switching) .subtitle { display: none; }
+[data-platform="macos"] .panel.switching .subtitle::before {
+  background: var(--text);
+  animation: island-pulse 1.1s ease-in-out infinite;
+}
+@keyframes island-pulse { 50% { opacity: .25; } }
+
+[data-platform="macos"] .battery {
+  grid-area: battery;
+  display: flex;
+  gap: 10px;
+  padding: 0;
+}
+[data-platform="macos"] .bud {
+  --ring: var(--text);
+  display: grid;
+  grid-template-areas: "ring" "level";
+  justify-items: center;
+  row-gap: 5px;
+  width: 38px;
+  padding: 0;
+  border-radius: 10px;
+  background: none;
+  transition: --level 800ms var(--smooth), opacity 200ms ease;
+}
+[data-platform="macos"] .bud::before {
+  content: "";
+  grid-area: ring;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: conic-gradient(var(--ring) calc(var(--level) * 1%), var(--fill-2) 0);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 3.4px), #000 calc(100% - 3px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 3.4px), #000 calc(100% - 3px));
+}
+[data-platform="macos"] .bud.low { --ring: var(--signal); }
+[data-platform="macos"] .bud.charging { --ring: #30d158; }
+[data-platform="macos"] .bud.clickable:hover { background: none; }
+[data-platform="macos"] .bud.clickable:hover::before { filter: brightness(1.25); }
+[data-platform="macos"] .bud-icon,
+[data-platform="macos"] .has-portrait .bud-icon {
+  display: block;
+  grid-area: ring;
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  color: var(--text);
+}
+[data-platform="macos"] .bud-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+[data-platform="macos"] .bud-level {
+  grid-area: level;
+  margin: 0;
+  color: var(--text);
+  font: 600 11.5px/1 var(--label-font);
+  font-variant-numeric: tabular-nums;
+}
+[data-platform="macos"] .bud .batt { display: none; }
+[data-platform="macos"] .bud.low .bud-level { color: var(--signal); }
+[data-platform="macos"] .bud.unavailable { opacity: .4; }
+
+/* Disconnected */
+[data-platform="macos"] .empty {
+  grid-area: empty;
+  margin: 14px 0 0;
+  padding: 0;
+  color: var(--text-secondary);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+[data-platform="macos"] .empty p { margin: 0; }
+.bluetooth-action {
+  height: 34px;
+  margin-top: 14px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--text);
+  color: #000;
+  font: 600 12.5px/1 -apple-system, system-ui, sans-serif;
+  cursor: default;
+  transition: scale 300ms var(--spring), background-color 150ms ease;
+}
+.bluetooth-action:hover { background: #fff; }
+.bluetooth-action:active { scale: .96; }
+
+/* Sections */
+[data-platform="macos"] .section-title {
+  margin: 0;
+  padding: 0 2px 8px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+}
+[data-platform="macos"] #noise-section { grid-area: noise; margin-top: 20px; }
+[data-platform="macos"] #bass-section { grid-area: bass; margin-top: 18px; }
+[data-platform="macos"] #view-main footer { grid-area: foot; }
+[data-platform="macos"] #view-main footer:not(:has(:not([hidden]))) { display: none; }
+[data-platform="macos"] .qs-note { margin: 0 2px 10px; color: var(--text-secondary); font-size: 11.5px; line-height: 1.4; }
+
+/* Noise control: one capsule with a sliding white thumb. */
+[data-platform="macos"] .options {
+  --count: 3;
+  --index: 0;
+  position: relative;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: 0;
+  padding: 4px;
+  border-radius: 999px;
+  background: var(--fill);
+}
+[data-platform="macos"] .options::before {
+  content: "";
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  left: 4px;
+  width: calc((100% - 8px) / var(--count));
+  border-radius: 999px;
+  background: var(--text);
+  translate: calc(var(--index) * 100%) 0;
+  transition: translate 560ms var(--spring), opacity 200ms ease;
+}
+[data-platform="macos"] .options:has(> [data-mode="transparency"][hidden]) { --count: 2; }
+[data-platform="macos"] .options:has(> [data-mode="transparency"][aria-checked="true"]) { --index: 1; }
+[data-platform="macos"] .options:has(> [data-mode="off"][aria-checked="true"]) { --index: 2; }
+[data-platform="macos"] .options:has(> [data-mode="transparency"][hidden]):has(> [data-mode="off"][aria-checked="true"]) { --index: 1; }
+[data-platform="macos"] .options:not(:has(> [aria-checked="true"]))::before { opacity: 0; }
+[data-platform="macos"] .option {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-width: 0;
+  height: 36px;
+  min-height: 0;
+  margin: 0;
+  padding: 0 1px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-secondary);
+  font: 500 11.5px/1 -apple-system, system-ui, sans-serif;
+  letter-spacing: -.01em;
+  cursor: default;
+  transition: color 300ms ease;
+}
+[data-platform="macos"] .option:hover:not([aria-checked="true"]) { color: var(--text); }
+[data-platform="macos"] .option[aria-checked="true"] { color: #000; font-weight: 600; }
+[data-platform="macos"] .option .row-label { font-size: inherit; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+[data-platform="macos"] .option .option-icon,
+[data-platform="macos"] .option[aria-checked="true"] .option-icon {
+  width: auto;
+  height: auto;
+  flex: none;
+  background: none;
+  color: inherit;
+}
+[data-platform="macos"] .option .option-icon .sym { width: 15px; height: 15px; }
+[data-platform="macos"] .section.busy .option:not([aria-checked="true"]) { opacity: .45; }
+
+/* Intensity: a smaller capsule under the modes. */
+[data-platform="macos"] .strength { padding: 8px 0 0; }
+[data-platform="macos"] .strength .section-title { display: none; }
+[data-platform="macos"] .segmented {
+  gap: 0;
+  margin: 0;
+  padding: 3px;
+  border-radius: 999px;
+  background: var(--fill);
+}
+[data-platform="macos"] .segment {
+  height: 28px;
+  padding: 0 6px;
+  border-radius: 999px;
+  color: var(--text-secondary);
+  font-size: 11.5px;
+  font-weight: 500;
+  transition: background-color 250ms ease, color 250ms ease;
+}
+[data-platform="macos"] .segment[aria-checked="true"] {
+  background: var(--fill-3);
+  color: var(--text);
+  box-shadow: none;
+}
+
+/* Island or menu bar: a row in Quick Settings, a question on first launch. */
+.qs-placement {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin: 8px 0;
+  padding: 10px 10px 10px 16px;
+  border-radius: 18px;
+  background: var(--fill);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+[data-platform="macos"] .qs-placement .segmented { width: 190px; background: #000; }
+/* Without earbuds, Quick Settings keeps only the app's own settings. */
+[data-platform="macos"] .disconnected #view-settings :is(.qs-tiles, .qs-list, .dual, .qs-find, .qs-footer:not(.qs-app)) { display: none; }
+
+.welcome-title {
+  margin: 8px 0 0;
+  font: 600 17px/1.2 -apple-system, system-ui, sans-serif;
+  letter-spacing: -.022em;
+  text-align: center;
+}
+.welcome-note { margin: 5px 0 16px; color: var(--text-secondary); font-size: 12px; text-align: center; }
+.welcome-choices { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.welcome-choice {
+  display: grid;
+  justify-items: center;
+  padding: 16px 12px 14px;
+  border: 0;
+  border-radius: 20px;
+  background: var(--fill);
+  color: var(--text);
+  font: inherit;
+  cursor: default;
+  transition: background-color 200ms ease, scale 400ms var(--spring);
+}
+.welcome-choice:hover { background: var(--fill-2); }
+.welcome-choice:active { scale: .97; }
+.welcome-choice svg { width: 100%; max-width: 152px; }
+.welcome-screen { fill: none; stroke: var(--text-tertiary); stroke-width: 1.5; }
+.welcome-panel { fill: #000; stroke: var(--text); stroke-width: 1.5; }
+.welcome-dots { fill: var(--text); }
+.welcome-signal { fill: var(--signal); }
+.welcome-name { margin-top: 12px; font-size: 13px; font-weight: 600; }
+.welcome-text { margin-top: 3px; color: var(--text-secondary); font-size: 11.5px; line-height: 1.35; text-wrap: balance; }
+
+/* Bass: Control Center style round toggle plus a stepped capsule slider. */
+[data-platform="macos"] .bass-row { gap: 8px; margin: 0; }
+[data-platform="macos"] .bass-toggle {
+  width: 40px;
+  height: 40px;
+  background: var(--fill);
+  color: var(--text-secondary);
+  transition: background-color 250ms ease, color 250ms ease, scale 400ms var(--spring);
+}
+[data-platform="macos"] .bass-toggle:active { scale: .92; }
+[data-platform="macos"] .bass-toggle .sym { width: 14px; height: 16px; }
+[data-platform="macos"] .bass-toggle[aria-checked="true"] { background: var(--text); color: #000; }
+[data-platform="macos"] .bass-track {
+  height: 40px;
+  border-radius: 999px;
+  background: var(--fill);
+  box-shadow: none;
+}
+[data-platform="macos"] .bass-fill {
+  border-radius: 999px;
+  background: var(--fill-3);
+  transition: width 520ms var(--spring);
+}
+[data-platform="macos"] .bass-slot { color: var(--text-tertiary); }
+/* Ticks of one size, as on the phone; bass-control.js sizes its icons inline. */
+[data-platform="macos"] .bass-slot .sym { width: 4px !important; height: 14px !important; }
+[data-platform="macos"] .bass-slot.in { color: var(--signal); }
+[data-platform="macos"] .bass-off .bass-slot.in { color: var(--text-secondary); }
+
+/* ---- Pages: settings, equalizer, controls, devices ---- */
+[data-platform="macos"] .view.enter-forward,
+[data-platform="macos"] .view.enter-back { animation: island-page 380ms var(--smooth); }
+@keyframes island-page {
+  from { opacity: 0; filter: blur(8px); scale: .97; }
+}
+/* Going back, the main view itself only fades. A filter or scale on it would
+   become the containing block of the toolbar, which is positioned against the
+   panel, and shift the buttons until the animation ends. Its rows blur instead. */
+[data-platform="macos"] #view-main.enter-back { animation-name: island-fade; }
+[data-platform="macos"] #view-main.enter-back :is(.header-text, .battery, .empty, #noise-section, #bass-section, footer) {
+  animation: island-unblur 380ms var(--smooth);
+}
+@keyframes island-fade { from { opacity: 0; } }
+@keyframes island-unblur { from { filter: blur(8px); } }
+@media (prefers-reduced-motion: reduce) {
+  [data-platform="macos"] .view:is(.enter-forward, .enter-back),
+  [data-platform="macos"] #view-main.enter-back :is(.header-text, .battery, .empty, #noise-section, #bass-section, footer) {
+    animation: none;
+  }
+}
+[data-platform="macos"] .qs-header {
+  gap: 10px;
+  padding: 2px 0 14px;
+}
+[data-platform="macos"] .qs-header .icon-btn {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--fill);
+  color: var(--text);
+}
+[data-platform="macos"] .qs-header .icon-btn:hover { background: var(--fill-2); }
+[data-platform="macos"] .qs-header .sym { width: 13px; height: 13px; }
+[data-platform="macos"] .qs-header .title {
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -.015em;
+}
+[data-platform="macos"] .qs-tiles { gap: 8px; padding: 0; }
+[data-platform="macos"] .qs-tile {
+  gap: 10px;
+  min-height: 56px;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 18px;
+  background: var(--fill);
+  transition: background-color 200ms ease, scale 400ms var(--spring);
+}
+[data-platform="macos"] .qs-tile:hover { background: var(--fill-2); }
+[data-platform="macos"] .qs-tile:active { scale: .97; }
+[data-platform="macos"] .qs-icon {
+  width: 32px;
+  height: 32px;
+  background: var(--fill-3);
+  box-shadow: none;
+}
+[data-platform="macos"] .qs-tile.on .qs-icon,
+[data-platform="macos"] .dual-row.on .qs-icon { background: var(--text); color: #000; }
+[data-platform="macos"] .qs-name { font-size: 12.5px; font-weight: 600; }
+[data-platform="macos"] .qs-state { color: var(--text-secondary); }
+[data-platform="macos"] .qs-footer {
+  margin: 0;
+  padding: 12px 2px 0;
+  color: var(--text-secondary);
+  font-size: 11.5px;
+}
+[data-platform="macos"] .link-btn { color: var(--text); }
+[data-platform="macos"] .qs-find-btn {
+  border-radius: 999px;
+  background: var(--fill);
+}
+[data-platform="macos"] .qs-find-btn.on { background: var(--text); color: #000; }
+[data-platform="macos"] :is(.qs-list, .dual-list) { border-radius: 14px; background: var(--fill); }
+[data-platform="macos"] .dual { margin: 10px 0 0; }
+[data-platform="macos"] .made-by {
+  width: 100%;
+  margin: 16px 0 0;
+  padding: 12px 0 0;
+  border-top: 1px solid var(--separator);
+}
+[data-platform="macos"] .update-available {
+  margin-top: 16px;
+  border: 0;
+  color: var(--text);
+}
+
+[data-platform="macos"] .bud-picker { gap: 8px; padding: 0; }
+.bud-picker:has([data-side="case"]:not([hidden])) {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+[data-platform="macos"] .bud-card {
+  border: 1.5px solid transparent;
+  border-radius: 18px;
+  background: var(--fill);
+}
+[data-platform="macos"] .bud-card.on { border-color: var(--text); }
+[data-platform="macos"] .bud-card.on span { color: var(--text); }
+[data-platform="macos"] .group-title { padding: 16px 4px 8px; font-size: 12px; }
+[data-platform="macos"] .group { margin: 0; border-radius: 14px; background: var(--fill); }
+[data-platform="macos"] .group-row { min-height: 40px; padding: 0 12px; font-size: 12.5px; }
+[data-platform="macos"] .gesture-glyph { flex: none; width: 15px; height: 15px; margin-right: 10px; }
+[data-platform="macos"] .popup-button .sym { width: 6px; height: 10px; }
+[data-platform="macos"] .group-footer { margin: 8px 4px 2px; }
+[data-platform="macos"] .popup-button { border-radius: 8px; }
+[data-platform="macos"] .checkbox { background: var(--fill-3); box-shadow: none; }
+[data-platform="macos"] .checkbox:checked { background: var(--text); }
+[data-platform="macos"] .checkbox:checked::after { border-color: #000; }
+
+[data-platform="macos"] .eq-tile.on .qs-icon { background: var(--text); color: #000; }
+[data-platform="macos"] .eq-custom { margin-top: 12px; padding: 14px 4px 8px; border-radius: 18px; background: var(--fill); }
+[data-platform="macos"] .eq-row input[type="range"]::-webkit-slider-runnable-track { background: var(--fill-3); }
+[data-platform="macos"] .eq-row input[type="range"]::-webkit-slider-thumb { background: var(--text); }
+[data-platform="macos"] .eq-library { margin: 12px 0 0; }
+[data-platform="macos"] :is(.eq-library, .eq-custom) :is(select, input:not([type]), button) {
+  height: 30px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--fill-2);
+  color: var(--text);
+  font: inherit;
+}
+[data-platform="macos"] .eq-library { gap: 8px; }
+[data-platform="macos"] .eq-library > label { padding: 0 2px; color: var(--text-secondary); font-weight: 600; }
+[data-platform="macos"] .eq-library-row { gap: 8px; }
+[data-platform="macos"] #eq-saved-select {
+  height: 40px;
+  padding: 0 36px 0 14px;
+  border-radius: 14px;
+  background: var(--fill) var(--menu-chevron) right 14px center / 10px 6px no-repeat;
+  text-overflow: ellipsis;
+  -webkit-appearance: none;
+  appearance: none;
+}
+[data-platform="macos"] #eq-saved-select:disabled { color: var(--text-secondary); opacity: 1; }
+[data-platform="macos"] #eq-saved-menu {
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border-radius: 14px;
+  background: var(--fill);
+}
+[data-platform="macos"] #eq-saved-menu:disabled { color: var(--text-tertiary); }
+[data-platform="macos"] #eq-saved-status:empty { display: none; }
+
+.device-list {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.device-option {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 60px;
+  padding: 10px 14px;
+  border: 0;
+  border-radius: 18px;
+  background: var(--fill);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: default;
+  transition: background-color 200ms ease, box-shadow 250ms ease;
+}
+.device-option:hover { background: var(--fill-2); }
+.device-option[aria-current="true"] { box-shadow: inset 0 0 0 1.5px var(--text); }
+.device-option[aria-current="true"] .device-option-status { color: var(--text); }
+.device-option-art { width: 44px; height: 30px; object-fit: contain; }
+.device-option .sym { justify-self: center; }
+.device-option-name { overflow: hidden; font-weight: 600; white-space: nowrap; text-overflow: ellipsis; }
+.device-option-status, .devices-feedback { color: var(--text-secondary); font-size: 11.5px; }
+.devices-feedback { margin: 8px 2px 4px; }

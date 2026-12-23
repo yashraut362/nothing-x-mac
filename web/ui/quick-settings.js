@@ -8,6 +8,8 @@
 window.createQuickSettings = function createQuickSettings({ api, views }) {
   const $ = (id) => document.getElementById(id);
   const gear = $('settings');
+  // On macOS the page also holds app settings, so it opens without earbuds.
+  const alwaysOpens = document.documentElement.dataset.platform === 'macos';
 
   const tiles = {
     inEar: $('qs-in-ear'),
@@ -24,7 +26,7 @@ window.createQuickSettings = function createQuickSettings({ api, views }) {
   // ---- navigation -----------------------------------------------------------
 
   gear.addEventListener('click', () => {
-    if (state?.connected) views.open('view-settings');
+    if (state?.connected || alwaysOpens) views.open('view-settings');
   });
   $('qs-back').addEventListener('click', () => views.back());
   views.onBack(() => {
@@ -68,9 +70,9 @@ window.createQuickSettings = function createQuickSettings({ api, views }) {
 
   function render(next) {
     state = next;
-    gear.disabled = !next.connected;
+    gear.disabled = !next.connected && !alwaysOpens;
     if (!next.connected) {
-      if (views.isOpen('view-settings')) views.back();
+      if (!alwaysOpens && views.isOpen('view-settings')) views.back();
       return;
     }
 

@@ -1,6 +1,5 @@
-// The popover: a borderless window anchored to the tray icon that hides when
-// it loses focus. It drops down from the macOS menu bar and opens upward from
-// the Windows taskbar.
+// The audio panel. On a notched Mac its window expands in place. Elsewhere
+// it opens from the tray and hides when it loses focus.
 
 use std::{
     sync::{
@@ -19,6 +18,9 @@ use tauri::{
 use crate::{platform, tray};
 
 pub const LABEL: &str = "popover";
+#[cfg(target_os = "macos")]
+pub const WIDTH: f64 = 492.0;
+#[cfg(not(target_os = "macos"))]
 const WIDTH: f64 = 300.0;
 /// Height before the page reports its real one (matches the window config).
 const INITIAL_HEIGHT: f64 = 360.0;
@@ -37,7 +39,7 @@ pub struct PopoverState {
     /// but shouldn't close the panel.
     pub popup_menu_open: AtomicBool,
     /// Current window height in points.
-    height: Mutex<f64>,
+    height: Mutex<BodyHeight>,
     /// The tray icon's rectangle the popover was last placed against.
     anchor: Mutex<Option<Rect>>,
     /// True when the popover sits above the icon (a taskbar at the bottom).
@@ -45,12 +47,18 @@ pub struct PopoverState {
     opens_upward: AtomicBool,
 }
 
+#[derive(Clone, Copy)]
+pub struct BodyHeight {
+    pub full: f64,
+    pub preview: f64,
+}
+
 impl Default for PopoverState {
     fn default() -> Self {
         Self {
             last_hidden: Mutex::new(None),
             popup_menu_open: AtomicBool::new(false),
-            height: Mutex::new(INITIAL_HEIGHT),
+            height: Mutex::new(BodyHeight { full: INITIAL_HEIGHT, preview: INITIAL_HEIGHT }),
             anchor: Mutex::new(None),
             opens_upward: AtomicBool::new(false),
         }
@@ -66,9 +74,12 @@ fn popover_window(app: &AppHandle) -> Option<WebviewWindow> {
     app.get_webview_window(LABEL)
 }
 
-/// Shows the popover next to the tray icon. `anchor` is the icon's rectangle;
-/// when missing it is looked up.
+/// Expands the island or shows the panel beside the tray icon.
 pub fn show(app: &AppHandle, anchor: Option<Rect>) {
+    #[cfg(target_os = "macos")]
+    if crate::island::set_mode(app, crate::island::Mode::Expanded) {
+        return;
+    }
     let Some(window) = popover_window(app) else { return };
     if let Some(rect) = anchor.or_else(|| tray::rect(app)) {
         position(app, &window, &rect);
@@ -77,11 +88,22 @@ pub fn show(app: &AppHandle, anchor: Option<Rect>) {
     platform::join_all_spaces(&window);
     let _ = window.show();
     let _ = window.set_focus();
-    // The page refreshes the battery and picks up a changed accent colour.
+    emit_shown(app);
+}
+
+pub fn emit_shown(app: &AppHandle) {
     let _ = app.emit_to(LABEL, "popover:shown", Shown { accent: platform::accent_color() });
 }
 
 pub fn hide(app: &AppHandle) {
+    #[cfg(target_os = "macos")]
+    if let Some(mode) = crate::island::mode(app) {
+        if mode != crate::island::Mode::Compact {
+            *app.state::<PopoverState>().last_hidden.lock().unwrap() = Some(Instant::now());
+            crate::island::set_mode(app, crate::island::Mode::Compact);
+        }
+        return;
+    }
     let Some(window) = popover_window(app) else { return };
     if !window.is_visible().unwrap_or(false) {
         return;
@@ -92,7 +114,11 @@ pub fn hide(app: &AppHandle) {
 
 pub fn toggle(app: &AppHandle, anchor: Rect) {
     let Some(window) = popover_window(app) else { return };
-    if window.is_visible().unwrap_or(false) {
+    let visible = window.is_visible().unwrap_or(false);
+    #[cfg(target_os = "macos")]
+    let visible = crate::island::mode(app)
+        .map_or(visible, |mode| mode != crate::island::Mode::Compact);
+    if visible {
         return hide(app);
     }
     let just_hidden = app
@@ -106,12 +132,26 @@ pub fn toggle(app: &AppHandle, anchor: Rect) {
     }
 }
 
-pub fn set_height(app: &AppHandle, window: &WebviewWindow, height: f64) {
-    let height = height.clamp(MIN_HEIGHT, MAX_HEIGHT).ceil();
-    let state = app.state::<PopoverState>();
-    *state.height.lock().unwrap() = height;
-    let _ = window.set_size(LogicalSize::new(WIDTH, height));
+#[cfg(target_os = "macos")]
+pub fn body_height(app: &AppHandle) -> BodyHeight {
+    *app.state::<PopoverState>().height.lock().unwrap()
+}
 
+pub fn set_height(app: &AppHandle, window: &WebviewWindow, height: f64, preview: Option<f64>) {
+    if !height.is_finite() {
+        return;
+    }
+    let height = height.clamp(MIN_HEIGHT, MAX_HEIGHT).ceil();
+    let preview = preview.filter(|height| height.is_finite()).unwrap_or(height);
+    let state = app.state::<PopoverState>();
+    *state.height.lock().unwrap() = BodyHeight { full: height, preview: preview.clamp(MIN_HEIGHT, height).ceil() };
+
+    #[cfg(target_os = "macos")]
+    if crate::island::update_body_height(app, window) {
+        return;
+    }
+
+    let _ = window.set_size(LogicalSize::new(WIDTH, height));
     // Growing downward would push an upward-opening popover into the taskbar.
     if state.opens_upward.load(Ordering::SeqCst) {
         let anchor = *state.anchor.lock().unwrap();
@@ -155,7 +195,7 @@ fn position(app: &AppHandle, window: &WebviewWindow, anchor: &Rect) {
     state.opens_upward.store(opens_upward, Ordering::SeqCst);
 
     let y = if opens_upward {
-        let height = *state.height.lock().unwrap() * scale;
+        let height = state.height.lock().unwrap().full * scale;
         icon_pos.y - height - TRAY_GAP * scale
     } else {
         icon_pos.y + icon_size.height + TRAY_GAP * scale
@@ -170,6 +210,16 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
     }
     if let WindowEvent::Focused(false) = event {
         let app = window.app_handle();
+        // Moving between the island and the menu bar hides and shows the window
+        // at once, so this can arrive when it already has focus again.
+        #[cfg(target_os = "macos")]
+        if window.is_focused().unwrap_or(false) {
+            return;
+        }
+        #[cfg(target_os = "macos")]
+        if crate::island::keeps_open_without_focus(app) {
+            return;
+        }
         if app.state::<PopoverState>().popup_menu_open.load(Ordering::SeqCst) {
             return;
         }

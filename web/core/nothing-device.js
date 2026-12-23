@@ -25,6 +25,7 @@ function emptyState() {
   return {
     connected: false,
     name: null,
+    address: null,
     flatEq: null,
     battery: { left: null, right: null, case: null, stereo: null },
     noiseMode: null, // 'anc' | 'transparency' | 'off'
@@ -197,7 +198,7 @@ class NothingDevice extends Emitter {
 
   // ---- gestures (see gestures.js) -------------------------------------------
 
-  // side: 'left' | 'right'; value: action code or 'noise'
+  // side: 'left' | 'right' | 'case'; value: action code or 'noise'
   setGesture(side, slotKey, value) {
     if (this.state.connected) this.gestures.setAction(side, slotKey, value);
   }
@@ -286,12 +287,12 @@ class NothingDevice extends Emitter {
     this.emit('change', this.getState());
   }
 
-  #onConnected({ name, modelId }) {
+  #onConnected({ name, modelId, address = null }) {
     if (this.state.connected) this.#onDisconnected();
     this.parser.reset();
     const base = capabilitiesForName(name, modelId);
     const capabilities = { ...base, bassLevels: bassLevels(base.bassSteps) };
-    this.#update({ connected: true, name, capabilities });
+    this.#update({ connected: true, name, address, capabilities });
 
     const later = (fn, delay) => {
       const timer = setTimeout(() => {

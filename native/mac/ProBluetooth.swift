@@ -25,8 +25,22 @@ final class ProBluetooth: NSObject, CBCentralManagerDelegate, CBPeripheralDelega
     /// still discovering services doesn't count: until it succeeds, the device
     /// may just as well be ordinary earbuds that use the classic channel.
     var connected: Bool { ready }
+    var address: String? { ready ? peripheral?.identifier.uuidString : nil }
 
-    func scan(connectedNames: Set<String>) {
+    func candidates(connectedNames: Set<String>) -> [CBPeripheral] {
+        guard !connectedNames.isEmpty, central.state == .poweredOn else { return [] }
+        let cached = central.retrieveConnectedPeripherals(withServices: [control])
+        let named = central.retrieveConnectedPeripherals(withServices: [fastPair, CBUUID(string: "1800")])
+            .filter(isNamedPro)
+        var seen = Set<UUID>()
+        return (cached + named).filter { connectedNames.contains($0.name ?? "") && seen.insert($0.identifier).inserted }
+    }
+
+    func isNamedPro(_ p: CBPeripheral) -> Bool {
+        p.name?.localizedCaseInsensitiveContains("Headphone (1) Pro") == true
+    }
+
+    func scan(connectedNames: Set<String>, candidates: [CBPeripheral]) {
         let now = ProcessInfo.processInfo.systemUptime
         discovery.update(connectedNames: connectedNames, now: now)
         if let p = peripheral {
@@ -34,15 +48,7 @@ final class ProBluetooth: NSObject, CBCentralManagerDelegate, CBPeripheralDelega
             else if !ready && now >= deadline { deferDiscovery(p) }
             return
         }
-        guard !connectedNames.isEmpty, central.state == .poweredOn, now >= nextAttempt else { return }
-        // The vendor service may not be cached yet on a newly paired Mac.
-        func eligible(_ p: CBPeripheral) -> Bool {
-            connectedNames.contains(p.name ?? "") && discovery.allows(p.identifier)
-        }
-        let preferred = central.retrieveConnectedPeripherals(withServices: [control]).first(where: eligible)
-        let candidate = preferred ?? central.retrieveConnectedPeripherals(withServices: [fastPair, CBUUID(string: "1800")])
-            .first { eligible($0) && $0.name?.localizedCaseInsensitiveContains("Headphone (1) Pro") == true }
-        guard let p = candidate else { return }
+        guard now >= nextAttempt, let p = candidates.first(where: { discovery.allows($0.identifier) }) else { return }
         peripheral = p
         deadline = now + 12
         p.delegate = self
@@ -162,6 +168,7 @@ final class ProBluetooth: NSObject, CBCentralManagerDelegate, CBPeripheralDelega
     }
 
     func close() {
+        guard peripheral != nil else { return }
         if let p = peripheral { central.cancelPeripheralConnection(p) }
         clear()
     }

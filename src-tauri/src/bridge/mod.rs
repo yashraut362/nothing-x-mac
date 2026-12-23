@@ -29,6 +29,7 @@ use std::{
 use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter, Manager};
 
+pub use transport::DeviceList;
 use transport::{Events, Transport};
 
 const EVENT: &str = "bridge:message";
@@ -47,32 +48,49 @@ fn debug() -> bool {
 pub struct Bridge {
     /// { name, address, modelId } while the earbuds are connected.
     connection: Arc<Mutex<Option<Value>>>,
+    devices: Arc<Mutex<DeviceList>>,
     transport: Option<Box<dyn Transport>>,
 }
 
 impl Bridge {
     pub fn start(app: &AppHandle) -> Self {
         let connection = Arc::new(Mutex::new(None));
+        let devices = Arc::new(Mutex::new(DeviceList::default()));
         let events: Arc<dyn Events> = Arc::new(AppEvents {
             app: app.clone(),
             connection: connection.clone(),
+            devices: devices.clone(),
             log_file: Mutex::new(open_log(app).map(|file| LogFile { file, written: 0 })),
         });
         events.log(&format!("Bluetooth transport starting ({})", std::env::consts::OS));
-        Self { connection, transport: start_transport(events) }
+        Self { connection, devices, transport: start_transport(events) }
     }
 
     pub fn connection(&self) -> Option<Value> {
         self.connection.lock().unwrap().clone()
     }
 
+    pub fn devices(&self) -> DeviceList {
+        self.devices.lock().unwrap().clone()
+    }
+
+    pub fn select_device(&self, address: &str) -> bool {
+        let devices = self.devices.lock().unwrap();
+        devices.devices.iter().any(|device| device.address == address)
+            && self.transport.as_ref().is_some_and(|transport| transport.select_device(address))
+    }
+
     /// Sends raw bytes (as hex) to the earbuds.
-    pub fn write(&self, hex: &str) {
+    pub fn write(&self, hex: &str, address: &str) {
+        let connection = self.connection.lock().unwrap();
+        if connection.as_ref().and_then(|device| device["address"].as_str()) != Some(address) {
+            return;
+        }
         if debug() {
             eprintln!("[nx-bridge] -> {hex}");
         }
         if let (Some(transport), Some(bytes)) = (&self.transport, from_hex(hex)) {
-            transport.write(&bytes);
+            transport.write(&bytes, address);
         }
     }
 
@@ -105,6 +123,7 @@ fn start_transport(events: Arc<dyn Events>) -> Option<Box<dyn Transport>> {
 struct AppEvents {
     app: AppHandle,
     connection: Arc<Mutex<Option<Value>>>,
+    devices: Arc<Mutex<DeviceList>>,
     log_file: Mutex<Option<LogFile>>,
 }
 
@@ -143,6 +162,12 @@ impl Events for AppEvents {
             self.log("Disconnected");
         }
         let _ = self.app.emit(EVENT, json!({ "type": "disconnected" }));
+    }
+
+    fn devices(&self, list: DeviceList) {
+        let mut devices = self.devices.lock().unwrap();
+        *devices = list;
+        let _ = self.app.emit("bridge:devices", &*devices);
     }
 
     fn log(&self, message: &str) {

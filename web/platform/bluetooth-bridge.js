@@ -18,6 +18,7 @@ class BluetoothBridge extends Emitter {
   #invoke;
   #listen;
   #connected = false;
+  #address = null;
   #started = false;
 
   constructor({ invoke, listen }) {
@@ -46,22 +47,38 @@ class BluetoothBridge extends Emitter {
   // The shell owns the helper process and closes it cleanly on quit.
   stop() {}
 
+  async watchDevices(callback) {
+    let receivedLive = false;
+    await this.#listen('bridge:devices', ({ payload }) => {
+      receivedLive = true;
+      callback(payload);
+    });
+    const devices = await this.#invoke('bridge_devices');
+    if (!receivedLive) callback(devices);
+  }
+
+  selectDevice(address) {
+    return this.#invoke('bridge_select_device', { address });
+  }
+
   write(bytes) {
-    this.#invoke('bridge_write', { hex: toHex(bytes) });
+    if (this.#address) this.#invoke('bridge_write', { hex: toHex(bytes), address: this.#address });
   }
 
   #onMessage(msg) {
     switch (msg?.type) {
       case 'connected':
-        if (this.#connected) return;
+        if (this.#connected && this.#address === (msg.address ?? null)) return;
         this.#connected = true;
+        this.#address = msg.address ?? null;
         this.emit('connected', { name: msg.name, address: msg.address, modelId: msg.modelId });
         break;
       case 'data':
-        this.emit('data', fromHex(msg.hex));
+        if (this.#connected) this.emit('data', fromHex(msg.hex));
         break;
       case 'disconnected':
         this.#connected = false;
+        this.#address = null;
         this.emit('disconnected');
         break;
       default:

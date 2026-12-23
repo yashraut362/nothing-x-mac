@@ -49,8 +49,8 @@ html, body {
   width: 16px;
   height: 16px;
   background-color: currentColor;
-  -webkit-mask: var(--sym) center / contain no-repeat;
-  mask: var(--sym) center / contain no-repeat;
+  -webkit-mask: var(--sym, linear-gradient(transparent, transparent)) center / contain no-repeat;
+  mask: var(--sym, linear-gradient(transparent, transparent)) center / contain no-repeat;
 }
 
 hr {
@@ -115,6 +115,7 @@ hr {
   font-size: 12px;
   color: var(--text-secondary);
 }
+.empty p { margin: 0; }
 .panel:not(.disconnected) .empty,
 .panel.disconnected .connected-only { display: none; }
 .panel.disconnected .device-badge { background: var(--chip); color: var(--text-secondary); }

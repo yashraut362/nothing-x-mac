@@ -47,7 +47,9 @@ export function createSavedEq(api) {
     const allowed = canApply();
     const active = selected();
     const selectedId = active?.id ?? '';
-    if (select.value !== selectedId) select.value = selectedId;
+    // The placeholder is disabled, so it has to be picked by index to show.
+    if (!selectedId) select.selectedIndex = 0;
+    else if (select.value !== selectedId) select.value = selectedId;
     select.disabled = !ready || !allowed || writing || !presets.length;
     menu.disabled = select.disabled || !active;
     saveNew.hidden = !allowed || !inCustom() || !validGains(state.eq.custom);
