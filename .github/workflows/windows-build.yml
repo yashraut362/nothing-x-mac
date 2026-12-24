@@ -61,6 +61,49 @@ jobs:
           New-Item -ItemType Directory -Force release-files | Out-Null
           Copy-Item "src-tauri/target/release/bundle/nsis/Nothing X Windows_${version}_x64-setup.exe" "release-files/Nothing-X-Windows-${version}-x64-setup.exe"
 
+      # Runs install.ps1 against this build, in the PowerShell that ships with
+      # Windows: check, install, check again, update from an older version, remove.
+      - name: Test the install script
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $file = "Nothing-X-Windows-${version}-x64-setup.exe"
+          $sum = (Get-FileHash "release-files/$file" -Algorithm SHA256).Hash.ToLower()
+          New-Item -ItemType Directory -Force serve | Out-Null
+          Copy-Item "release-files/$file" serve/
+          Set-Content serve/SHA256SUMS.txt "$sum  $file" -Encoding ascii
+          $server = Start-Process python -ArgumentList '-m','http.server','8975','--bind','127.0.0.1','--directory','serve' -PassThru -WindowStyle Hidden
+          for ($i = 0; $i -lt 60; $i++) {
+            try { Invoke-WebRequest http://127.0.0.1:8975/SHA256SUMS.txt -UseBasicParsing | Out-Null; break }
+            catch { Start-Sleep 1 }
+          }
+          $env:NOTHINGX_RELEASE = 'http://127.0.0.1:8975'
+          $env:NOTHINGX_NO_OPEN = '1'
+          $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Nothing X Windows'
+          function Expect($pattern, [scriptblock]$command) {
+            $output = (& $command 6>&1 | Out-String).Trim()
+            Write-Host "> $output"
+            if ($output -notmatch $pattern) { throw "Expected '$pattern'" }
+          }
+          $script = Get-Content install.ps1 -Raw
+          $run = [scriptblock]::Create($script)
+          try {
+            Expect 'Not installed' { & $run -Check }
+            Expect 'Installed Nothing X Windows' { $script | Invoke-Expression }
+            Expect 'up to date' { & $run -Check }
+            Set-ItemProperty $key DisplayVersion '0.0.1'
+            Expect 'Update available: 0.0.1' { & $run -Check }
+            Expect 'Updated Nothing X Windows from 0.0.1' { & $run }
+            Set-Content serve/SHA256SUMS.txt ("$('0' * 64)  " + $file.Replace($version, '99.0.0')) -Encoding ascii
+            Copy-Item "serve/$file" ("serve/" + $file.Replace($version, '99.0.0'))
+            $refused = $false
+            try { & $run } catch { $refused = "$_" -match 'checksum mismatch' }
+            if (-not $refused) { throw 'A bad checksum was not refused' }
+            Expect 'Removed' { & $run -Uninstall }
+            if (Test-Path $key) { throw 'Still installed after -Uninstall' }
+          } finally { Stop-Process $server -ErrorAction SilentlyContinue }
+
       - name: Upload installer
         uses: actions/upload-artifact@v4
         with:

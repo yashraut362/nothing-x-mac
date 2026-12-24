@@ -80,6 +80,46 @@ Each model only shows the features it supports.
 
 Pair and connect your earbuds in your computer's Bluetooth settings first.
 
+### From the terminal
+
+Paste one line. **Run the same line again to update.**
+
+**Mac**, in Terminal:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/yashraut362/nothing-x-mac/main/install.sh | sh
+```
+
+**Windows**, in PowerShell:
+
+```powershell
+irm https://raw.githubusercontent.com/yashraut362/nothing-x-mac/main/install.ps1 | iex
+```
+
+Each download is checked against the release's `SHA256SUMS.txt` before anything
+is installed.
+
+<details>
+<summary>Check for updates, or uninstall</summary>
+
+Mac:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/yashraut362/nothing-x-mac/main/install.sh | sh -s -- --check
+curl -fsSL https://raw.githubusercontent.com/yashraut362/nothing-x-mac/main/install.sh | sh -s -- --uninstall
+```
+
+Windows:
+
+```powershell
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/yashraut362/nothing-x-mac/main/install.ps1))) -Check
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/yashraut362/nothing-x-mac/main/install.ps1))) -Uninstall
+```
+
+</details>
+
+Or download it yourself:
+
 ### Mac
 
 1. Download the latest **.dmg** from [Releases](https://github.com/yashraut362/nothing-x-mac/releases/latest),
